@@ -17,7 +17,16 @@ def normalize(market, rows):
         date=str(row.get("Date","")).strip()
         if re.fullmatch(r"\d{7}",date): date=f"{int(date[:3])+1911}-{date[3:5]}-{date[5:]}"
         elif re.fullmatch(r"\d{8}",date): date=f"{date[:4]}-{date[4:6]}-{date[6:]}"
-        result.append(dict(code=code,name=name,close=str(close),market=market,date=date,source=SOURCES[market]))
+        previous=None
+        # Official signed price change is usable only when explicitly numeric.
+        # TWSE change can use an ex-rights reference rather than actual prior close;
+        # therefore do not infer prior close from it.
+        for key in ("PreviousClosingPrice","PreviousClose","PreviousDayClose"):
+            try:
+                v=decimal.Decimal(str(row.get(key,"")).replace(",",""))
+                if v.is_finite() and v>0: previous=str(v); break
+            except decimal.InvalidOperation: pass
+        result.append(dict(code=code,name=name,close=str(close),market=market,date=date,source=SOURCES[market],previous_close=previous))
     if len(result)<100 or len({r["code"] for r in result})!=len(result): raise ValueError("Incomplete or duplicate market data")
     return result
 def fetch(url):
@@ -29,10 +38,18 @@ def fetch(url):
             if attempt==2: raise
             time.sleep(5*(attempt+1))
 def main():
+    path=pathlib.Path("data/quotes.json")
+    old=json.loads(path.read_text(encoding="utf-8")).get("rows",[]) if path.exists() else []
+    prior={(r["market"],r["code"]):r for r in old}
     rows=[]
     for market,url in SOURCES.items():
         rows.extend(normalize(market,fetch(url)))
-    path=pathlib.Path("data/quotes.json")
+    for r in rows:
+        prev=prior.get((r["market"],r["code"]),{})
+        if not r.get("previous_close") and r["date"] and prev.get("date")==r["date"]:
+            r["previous_close"]=prev.get("previous_close")
+            r["previous_date"]=prev.get("previous_date")
+        # A skipped trading session cannot be treated as the previous close.
     path.parent.mkdir(exist_ok=True)
     tmp=path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"fetched_at":datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds"),"rows":rows},ensure_ascii=False),encoding="utf-8")
