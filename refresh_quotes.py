@@ -37,6 +37,51 @@ def fetch(url):
         except Exception:
             if attempt==2: raise
             time.sleep(5*(attempt+1))
+def historical_close(market, day):
+    if market=="TWSE":
+        url="https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date="+day.strftime("%Y%m%d")+"&type=ALLBUT0999&response=json"
+    else:
+        roc=f"{day.year-1911}/{day.month:02d}/{day.day:02d}"
+        url="https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date="+roc+"&id=&response=json"
+    payload=fetch(url)
+    if not isinstance(payload,dict): raise ValueError("Unexpected historical response")
+    if "沒有" in str(payload.get("stat","")) or "查無" in str(payload.get("stat","")): return {},url
+    tables=payload.get("tables",[])
+    result={}
+    for table in tables:
+        fields=table.get("fields",[])
+        code=next((i for i,f in enumerate(fields) if f in ("證券代號","代號","股票代號")),None)
+        close=next((i for i,f in enumerate(fields) if f in ("收盤價","收盤")),None)
+        if code is None or close is None: continue
+        for row in table.get("data",[]):
+            try:
+                v=decimal.Decimal(str(row[close]).replace(",",""))
+                if v.is_finite() and v>0: result[str(row[code]).strip()]=str(v)
+            except (decimal.InvalidOperation,IndexError): continue
+    if not result: raise ValueError("Unrecognized historical schema or empty session")
+    return result,url
+
+def attach_previous(rows, loader=historical_close):
+    for market in SOURCES:
+        dates={r["date"] for r in rows if r["market"]==market and r["date"]}
+        for date in dates:
+            group=[r for r in rows if r["market"]==market and r["date"]==date]
+            day=datetime.date.fromisoformat(date)
+            for offset in range(1,16):
+                prev=day-datetime.timedelta(days=offset)
+                if prev.weekday()>=5: continue
+                try: prices,url=loader(market,prev)
+                except Exception as exc:
+                    print("Historical lookup unavailable",market,prev,str(exc))
+                    break
+                if not prices: continue
+                for r in group:
+                    if r["code"] in prices:
+                        r["previous_close"]=prices[r["code"]]
+                        r["previous_date"]=prev.isoformat()
+                        r["previous_source"]=url
+                break
+
 def main():
     path=pathlib.Path("data/quotes.json")
     old=json.loads(path.read_text(encoding="utf-8")).get("rows",[]) if path.exists() else []
@@ -49,7 +94,9 @@ def main():
         if not r.get("previous_close") and r["date"] and prev.get("date")==r["date"]:
             r["previous_close"]=prev.get("previous_close")
             r["previous_date"]=prev.get("previous_date")
+            r["previous_source"]=prev.get("previous_source")
         # A skipped trading session cannot be treated as the previous close.
+    attach_previous(rows)
     path.parent.mkdir(exist_ok=True)
     tmp=path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"fetched_at":datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds"),"rows":rows},ensure_ascii=False),encoding="utf-8")
