@@ -1,0 +1,43 @@
+name: Yield history
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '35 10 * * *'
+  push:
+    paths:
+      - 'scripts/update_yield.py'
+      - '.github/workflows/yield-history.yml'
+permissions:
+  contents: write
+concurrency:
+  group: yield-history
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Calculation smoke test
+        run: |
+          python - <<'PY'
+          from scripts.update_yield import build
+          p=[{'date':'2024-01-01','close':100},{'date':'2024-02-01','close':100}]
+          d=[{'CashExDividendTradingDate':'2024-02-01','CashEarningsDistribution':5}]
+          assert [r['trailing_cash'] for r in build(p,d)]==[0,5]
+          PY
+      - name: Import history
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+        run: python scripts/update_yield.py
+      - name: Publish data
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/yield
+          git diff --cached --quiet && exit 0
+          git commit -m 'Update historical yield data'
+          git pull --rebase
+          git push
