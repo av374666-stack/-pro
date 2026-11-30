@@ -1,5 +1,5 @@
 """Import public FinMind historical datasets; never substitute missing dividends."""
-import json, datetime as dt, pathlib, urllib.request, urllib.parse, time, os
+import re, json, datetime as dt, pathlib, urllib.request, urllib.parse, time, os
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUT=ROOT/'data'/'yield'
 API='https://api.finmindtrade.com/api/v4/data'
@@ -29,19 +29,20 @@ def main():
     today=dt.date.today()
     start=today-dt.timedelta(days=3660)
     quotes=json.loads((ROOT/'data'/'quotes.json').read_text())['rows']
-    codes=sorted({str(x['code']) for x in quotes if str(x['code']).isdigit() and 4<=len(str(x['code']))<=6})
+    codes=sorted({str(x['code']) for x in quotes if re.fullmatch(r'(?:[1-9][0-9]{3}|00[0-9]{2,4})',str(x['code'])) and not re.search(r'權證|ETN|特別股',str(x.get('type',''))+' '+str(x.get('category','')))})
     OUT.mkdir(parents=True,exist_ok=True)
     # Rotate batches to respect public API limits; existing valid files survive failures.
     batch=int(os.getenv('YIELD_BATCH','30'))
     offset=(today.toordinal()*batch)%max(1,len(codes))
-    selected=(codes+codes)[offset:offset+min(batch,len(codes))]
+    priority=[c for c in ('2330','0050','0056','00878','006201','00928','00877') if c in codes]
+    selected=list(dict.fromkeys(priority+(codes+codes)[offset:offset+min(batch,len(codes))]))
     successes=0
     for code in selected:
         try:
             prices=fetch('TaiwanStockPrice',code,start,today)
             dividends=fetch('TaiwanStockDividend',code,start-dt.timedelta(days=366),today)
             rows=build(prices,dividends)
-            if not rows: raise ValueError('no prices')
+            if not rows or not any(r['trailing_cash']>0 for r in rows): raise ValueError('no verified positive cash dividends')
             target=OUT/(code+'.json')
             temp=target.with_suffix('.tmp')
             temp.write_text(json.dumps(dict(source='FinMind TaiwanStockPrice / TaiwanStockDividend',source_url=API,fetched_at=dt.datetime.now(dt.timezone.utc).isoformat(),rows=rows),ensure_ascii=False,separators=(',',':')))
