@@ -2,6 +2,8 @@
 import json, pathlib, datetime, urllib.request, time, os
 BASE="https://openapi.twse.com.tw/v1/"
 SOURCES={"income":"opendata/t187ap06_L_ci","balance":"opendata/t187ap07_L_ci","revenue":"opendata/t187ap05_L","dividend":"opendata/t187ap45_L"}
+OTC_BASE="https://www.tpex.org.tw/openapi/v1/"
+SOURCES.update({"otc_income":"mopsfin_t187ap06_O_ci","otc_balance":"mopsfin_t187ap07_O_ci","otc_revenue":"mopsfin_t187ap05_O","otc_dividend":"mopsfin_t187ap45_O"})
 PATH=pathlib.Path("data/fundamentals.json")
 def fetch(url):
     for attempt in range(3):
@@ -19,12 +21,12 @@ def refresh(old, loader=fetch):
     datasets=old.get("datasets",{})
     status={}
     for key, endpoint in SOURCES.items():
-        url=BASE+endpoint
+        url=(OTC_BASE if key.startswith('otc_') else BASE)+endpoint
         try:
             rows=loader(url)
             if not isinstance(rows,list) or not rows or not all(isinstance(x,dict) for x in rows):
                 raise ValueError("Invalid rows")
-            if not any("公司代號" in r for r in rows):
+            if not any(any(k in r for k in ("公司代號","SecuritiesCompanyCode","CompanyCode")) for r in rows):
                 raise ValueError("Unknown company schema")
             previous=datasets.get(key,{})
             history=previous.get("history",[])
