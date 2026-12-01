@@ -36,9 +36,9 @@ def refresh(old, loader=fetch):
             status[key]={"ok":True,"count":len(rows)}
         except Exception as e:
             status[key]={"ok":False,"error":str(e),"count":len(datasets.get(key,{}).get("rows",[]))}
-    return {"schema_version":1,"attempted_at":now,"datasets":datasets,"status":status}
+    return {**old,"schema_version":1,"attempted_at":now,"datasets":datasets,"status":status}
 def main():
-    old=json.loads(PATH.read_text(encoding="utf-8")) if PATH.exists() else {}
+    old=json.loads(PATH.read_text(encoding="utf-8")) if PATH.exists() and PATH.stat().st_size else {}
     result=refresh(old)
     PATH.parent.mkdir(exist_ok=True)
     tmp=PATH.with_suffix(".tmp")
