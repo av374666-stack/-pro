@@ -24,6 +24,11 @@ jobs:
           assert date('115/12/01') == '2026-12-01'
           assert date('2026-02-30') is None
           assert parse([{'股票代號':'0050','除息日':'115/12/01','現金股利發放日':'115/12/25'}],'fixture')['0050'][0]['pay']=='2026-12-25'
+          from scripts.update_dividend_calendar import merge, records
+          assert date('1151210') == '2026-12-10'
+          assert parse([{'SecuritiesCompanyCode':'1234','ExRrightsExDividendDate':'115/12/10','ExRrightsExDividend':'息'}],'fixture')['1234'][0]['ex']=='2026-12-10'
+          assert merge([{'ex':'2026-12-10','pay':None,'source':'a'},{'ex':'2026-12-10','pay':'2027-01-13','source':'b'}])[0]['pay']=='2027-01-13'
+          assert merge([{'ex':'2026-12-10','pay':'2027-01-12'},{'ex':'2026-12-10','pay':'2027-01-13'}])[0]['conflict']
           PY
       - run: python scripts/update_dividend_calendar.py
       - name: Publish calendar
