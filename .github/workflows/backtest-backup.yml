@@ -1,0 +1,41 @@
+name: Backtest backup pilot
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/backtest-backup.yml
+      - scripts/archive_finmind.py
+permissions:
+  contents: write
+concurrency:
+  group: backtest-backup
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile scripts/archive_finmind.py
+      - name: Download pilot historical datasets
+        id: download
+        continue-on-error: true
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          BACKTEST_CODES: '2330,0050,0056,00878'
+        run: python scripts/archive_finmind.py
+      - name: Preserve successful raw downloads
+        run: |
+          if [ ! -d data/backtest/backup ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/backtest/backup
+          git diff --cached --quiet && exit 0
+          git commit -m 'Archive unverified FinMind pilot datasets'
+          git pull --rebase
+          git push
+      - name: Report incomplete download
+        if: steps.download.outcome == 'failure'
+        run: exit 1
