@@ -52,6 +52,29 @@ def merge(events):
         sources=sorted({s for e in items for s in (e.get("sources") or [e.get("source")]) if s})
         result.append(dict(ex=ex,pay=pays[0] if len(pays)==1 else None,source=sources[0] if sources else None,sources=sources,pay_candidates=pays,conflict=len(pays)>1))
     return result
+TSMC_URL="https://investor.tsmc.com/chinese/dividends"
+def tsmc_events(html):
+    from html.parser import HTMLParser
+    class Table(HTMLParser):
+        def __init__(self):
+            super().__init__(); self.rows=[]; self.row=None; self.cell=None
+        def handle_starttag(self,tag,attrs):
+            if tag=="tr":self.row=[]
+            elif tag in ("td","th") and self.row is not None:self.cell=[]
+        def handle_data(self,data):
+            if self.cell is not None:self.cell.append(data)
+        def handle_endtag(self,tag):
+            if tag in ("td","th") and self.cell is not None:
+                self.row.append("".join(self.cell).strip()); self.cell=None
+            elif tag=="tr" and self.row is not None:
+                self.rows.append(self.row); self.row=None
+    p=Table();p.feed(html);out=[]
+    for row in p.rows:
+        if len(row)<6 or not re.fullmatch(r"[1-4]Q\d{2}",row[0].strip()):continue
+        if "NT$" not in row[2]:continue
+        ex,pay=date(row[3]),date(row[5])
+        if ex and pay and pay>=ex:out.append(dict(ex=ex,pay=pay,source=TSMC_URL))
+    return out
 def main():
     p=pathlib.Path("data/dividend-calendar.json")
     old=json.loads(p.read_text()) if p.exists() else {"stocks":{}}
@@ -69,6 +92,12 @@ def main():
                 evidence[code]=previous+events
             status[url]={"ok":True,"records":sum(map(len,parsed.values())),"keys":list(rows[0])}
         except Exception as e:status[url]={"ok":False,"error":str(e)}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(TSMC_URL,headers={"User-Agent":"Mozilla/5.0"}),timeout=40) as f: events=tsmc_events(f.read().decode("utf-8"))
+        if not events:raise ValueError("no recognized TSMC common share rows")
+        evidence["2330"]=[e for e in evidence.get("2330",[]) if e.get("source")!=TSMC_URL]+events
+        status[TSMC_URL]={"ok":True,"records":len(events)}
+    except Exception as e:status[TSMC_URL]={"ok":False,"error":str(e)}
     stocks={code:merge(events) for code,events in evidence.items()}
     p.parent.mkdir(exist_ok=True)
     p.write_text(json.dumps({"stocks":stocks,"evidence":evidence,"status":status,"updated":datetime.datetime.now(datetime.timezone.utc).isoformat()},ensure_ascii=False,indent=2))
