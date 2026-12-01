@@ -10163,7 +10163,11 @@
     "https://investor.tsmc.com/chinese/dividends": {
       "ok": false,
       "error": "HTTP Error 403: Forbidden"
+    },
+    "https://investor.tsmc.com/english/dividends": {
+      "ok": false,
+      "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-01T10:30:55.447645+00:00"
+  "updated": "2026-12-01T10:31:56.213183+00:00"
 }
