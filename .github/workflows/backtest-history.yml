@@ -37,6 +37,11 @@ jobs:
         env:
           BACKTEST_BATCH: '30'
         run: python scripts/archive_backtest.py
+      - name: Import TPEx historical reports
+        env:
+          BACKTEST_MARKET: tpex
+          BACKTEST_BATCH: '30'
+        run: python scripts/archive_backtest.py
       - name: Publish archive and retry ledger
         run: |
           git config user.name 'github-actions[bot]'
