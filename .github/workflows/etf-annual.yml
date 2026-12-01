@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - scripts/update_etf_annual.py
+      - scripts/archive_etf_official.py
       - data/etf-annual-verified-input.json
       - .github/workflows/etf-annual.yml
 permissions:
@@ -30,13 +31,21 @@ jobs:
           r['split_verified']=False
           assert build([r],[2025])==[]
           PY
+      - name: Archive official ETF evidence
+        id: evidence
+        continue-on-error: true
+        run: python scripts/archive_etf_official.py
       - run: python scripts/update_etf_annual.py
       - name: Publish database
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add data/etf-annual.json
+          if [ -d data/etf-evidence ]; then git add data/etf-evidence; fi
           git diff --cached --quiet && exit 0
           git commit -m 'Publish verified annual ETF yields'
           git pull --rebase
           git push
+      - name: Report incomplete evidence collection
+        if: steps.evidence.outcome == 'failure'
+        run: exit 1
