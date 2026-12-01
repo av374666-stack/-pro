@@ -20,7 +20,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: |
+      - env:
+          FINMIND_INDEX_ALLOWED: ${{ vars.FINMIND_INDEX_ALLOWED }}
+          YAHOO_INDEX_ALLOWED: ${{ vars.YAHOO_INDEX_ALLOWED }}
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          INDEX_BACKUP_REDISTRIBUTION_ALLOWED: ${{ vars.INDEX_BACKUP_REDISTRIBUTION_ALLOWED }}
+          INDEX_BACKUP_URL: ${{ secrets.INDEX_BACKUP_URL }}
+          INDEX_BACKUP_TOKEN: ${{ secrets.INDEX_BACKUP_TOKEN }}
+        run: |
           python -m py_compile scripts/update_indices.py
           python scripts/update_indices.py
       - run: |
