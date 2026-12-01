@@ -1,0 +1,33 @@
+name: Official market indices
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 1-6 * * 1-5'
+    - cron: '30 9 * * 1-5'
+  push:
+    paths:
+      - 'scripts/update_indices.py'
+      - '.github/workflows/indices.yml'
+permissions:
+  contents: write
+concurrency:
+  group: official-indices
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m py_compile scripts/update_indices.py
+          python scripts/update_indices.py
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/indices.json
+          git diff --cached --quiet && exit 0
+          git commit -m 'Update official index snapshots'
+          git pull --rebase
+          git push
