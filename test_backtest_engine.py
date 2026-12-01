@@ -1,5 +1,5 @@
 import unittest
-from scripts.backtest_engine import simulate
+from scripts.backtest_engine import simulate, simulate_portfolio
 
 class BacktestTests(unittest.TestCase):
     def test_dividend_payment(self):
@@ -18,4 +18,15 @@ class BacktestTests(unittest.TestCase):
     def test_missing_price(self):
         with self.assertRaises(ValueError):
             simulate([dict(date="2024-01-02",close=0)],[],1000)
+    def test_portfolio(self):
+        rows=[dict(date=d,close=100) for d in ("2019-01-02","2024-01-02")]
+        assets=[dict(code=c,type=t,weight=.5,rows=rows,events=[],tax=0) for c,t in (("TEST1","stock"),("TEST2","etf"))]
+        r=simulate_portfolio(assets,1000,5,fee=0)
+        self.assertEqual(r["final"],1000)
+        self.assertEqual(len(r["trades"]),2)
+        with self.assertRaises(ValueError):
+            simulate_portfolio(assets,1000,10,fee=0)
+        assets[1]["weight"]=.6
+        with self.assertRaises(ValueError):
+            simulate_portfolio(assets,1000,5,fee=0)
 if __name__=="__main__": unittest.main()
