@@ -1,0 +1,48 @@
+name: Backtest history archive
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 11 * * *'
+  push:
+    paths:
+      - scripts/archive_backtest.py
+      - .github/workflows/backtest-history.yml
+permissions:
+  contents: write
+concurrency:
+  group: backtest-history
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test retry ordering
+        run: |
+          python -m py_compile scripts/archive_backtest.py
+          python - <<'PY'
+          import datetime as d, tempfile, pathlib
+          from scripts import archive_backtest as a
+          with tempfile.TemporaryDirectory() as t:
+              a.ROOT=pathlib.Path(t)
+              start=d.date(2024,1,1)
+              end=d.date(2024,1,7)
+              days=a.pending_days(start,end,{'2024-01-01':{'attempted_at':'2024-01-08'}})
+              assert len(days)==5 and days[-1]==start
+          PY
+      - name: Import official reports
+        env:
+          BACKTEST_BATCH: '30'
+        run: python scripts/archive_backtest.py
+      - name: Publish archive and retry ledger
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/backtest
+          git diff --cached --quiet && exit 0
+          git commit -m 'Archive historical official market reports'
+          git pull --rebase
+          git push
