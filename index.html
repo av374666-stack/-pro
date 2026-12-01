@@ -250,8 +250,8 @@ async function loadVerifiedBacktest(){
 </script><script>
 async function showInvestmentList(page){
  const p=$('panel'),etf=page===7;
- p.innerHTML='<h2>'+ (etf?'ETF清單':'個股清單')+'</h2><p id="liststatus" role="status">讀取資料…</p><input id="listsearch" placeholder="搜尋代號或名稱"><label><input id="listfilter" type="checkbox"> '+(etf?'連續三年殖利率達5%':'僅顯示已評分個股')+'</label><button id="listrefresh">更新</button><div id="listbody"></div>';
- const target=$('listbody'),status=$('liststatus'),search=$('listsearch'),filter=$('listfilter');
+ p.innerHTML='<h2>'+ (etf?'ETF清單':'個股清單')+'</h2><p id="liststatus" role="status">讀取資料…</p><input id="listsearch" placeholder="搜尋代號或名稱"><label><input id="listfilter" type="checkbox"> '+(etf?'連續三年殖利率達5%':'僅顯示已評分個股')+'</label><button id="listrefresh">更新</button><label>顯示筆數 <select id="listlimit"><option>10</option><option>20</option><option>50</option><option>100</option></select></label><button id="listless">－10筆</button><button id="listmore">＋10筆</button><div id="listbody"></div>';
+ const target=$('listbody'),status=$('liststatus'),search=$('listsearch'),filter=$('listfilter'),limitSelect=$('listlimit');let limit=10;const pref='zhifuListLimit'+page;try{const n=Number(localStorage.getItem(pref));if(Number.isInteger(n)&&n>=10&&n<=1000)limit=n}catch{};
  $('listrefresh').onclick=()=>showInvestmentList(page);
  try{
  const read=async path=>{const r=await fetch(path,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json()};
@@ -265,7 +265,7 @@ async function showInvestmentList(page){
  const score=!etf&&a&&a.as_of<=x.date?scoreVerifiedStock(a,price):null;
  const annual=etf&&a?.verified===true&&a?.source_url&&a?.as_of<=x.date?years.map(y=>a.annual_yield_pct?.[y]):[];
  const valid=annual.length===3&&annual.every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0);
- return {x,a,price,score,annual:valid?annual:[],avg:valid?annual.reduce((s,v)=>s+v,0)/3:null};
+ const fair=!etf&&score&&a.ttm_eps>0?a.ttm_eps*15:null;return {x,a,price,score,fair,discount:fair&&price!==null?(price/fair-1)*100:null,annual:valid?annual:[],avg:valid?annual.reduce((s,v)=>s+v,0)/3:null};
  });
  rows.sort((a,b)=>(etf?(b.avg??-Infinity)-(a.avg??-Infinity):(b.score?.score??-Infinity)-(a.score?.score??-Infinity))||String(a.x.code).localeCompare(String(b.x.code)));
  const fmt=v=>typeof v==='number'&&Number.isFinite(v)?v.toFixed(2):'—';
@@ -273,18 +273,18 @@ async function showInvestmentList(page){
  if(!target.isConnected)return;
  const term=search.value.trim().toUpperCase(),shown=rows.filter(r=>(!term||(r.x.code+' '+r.x.name).toUpperCase().includes(term))&&(!filter.checked||(etf?r.annual.length===3&&r.annual.every(v=>v>=5):r.score!==null)));
  status.textContent='共 '+rows.length+' 檔｜已核驗'+(etf?'三年殖利率':'評分')+' '+rows.filter(r=>etf?r.avg!==null:r.score!==null).length+' 檔；缺資料以 — 顯示。';
- const headers=etf?['排名','ETF','現價',...years.map(y=>y+'殖利率%'),'三年平均%','類型','配息頻率','折溢價%','管理費率%','評分','河流圖']:['排名','股票','現價','EPS','ROE%','本益比','負債比%','營收成長%','獲利成長%','合理價','折溢價%','評分','河流圖'];
- target.innerHTML='<p>'+ (etf?'依三年平均殖利率排序；缺少完整年度或分割核驗不列入排名。':'依百分制評分排序；合理價須有已核驗估值依據。')+'</p><div class="quote-scroll"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody></tbody></table></div>';
+ const headers=etf?['排名','ETF','現價',...years.map(y=>y+'殖利率%'),'三年平均%','類型','配息頻率','折溢價%','管理費率%','評分','河流圖']:['排名','股票','現價','EPS','ROE%','本益比','負債比%','營收成長%','獲利成長%','試算合理價','相對試算價%','評分','河流圖'];
+ target.innerHTML='<p>'+ (etf?'依三年平均殖利率排序；缺少完整年度或分割核驗不列入排名。':'依百分制評分排序；試算合理價＝已核驗近四季EPS × 假設15倍本益比，非官方合理價；正值為溢價。')+'</p><div class="quote-scroll"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody></tbody></table></div>';
  const body=target.querySelector('tbody');
- for(const r of shown.slice(0,100)){
+ for(const r of shown.slice(0,limit)){
  const tr=document.createElement('tr'),a=r.a||{},rank=(etf?r.avg!==null:r.score!==null)?rows.indexOf(r)+1:'—';
- const values=etf?[rank,r.x.code+' '+r.x.name,fmt(r.price),...years.map((_,i)=>fmt(r.annual[i])),fmt(r.avg),'—','—','—','—','—']:[rank,r.x.code+' '+r.x.name,fmt(r.price),fmt(r.score?a.ttm_eps:null),fmt(r.score?a.roe_pct:null),fmt(r.score?.pe),fmt(r.score?a.debt_pct:null),fmt(r.score?a.revenue_growth_pct:null),fmt(r.score?a.profit_growth_pct:null),'—','—',r.score?.score??'—'];
+ const values=etf?[rank,r.x.code+' '+r.x.name,fmt(r.price),...years.map((_,i)=>fmt(r.annual[i])),fmt(r.avg),'—','—','—','—','—']:[rank,r.x.code+' '+r.x.name,fmt(r.price),fmt(r.score?a.ttm_eps:null),fmt(r.score?a.roe_pct:null),fmt(r.score?.pe),fmt(r.score?a.debt_pct:null),fmt(r.score?a.revenue_growth_pct:null),fmt(r.score?a.profit_growth_pct:null),fmt(r.fair),fmt(r.discount),r.score?.score??'—'];
  for(const v of values){const td=document.createElement('td');td.textContent=v;tr.append(td)}
  const td=document.createElement('td'),b=document.createElement('button');b.className='river-mini';b.dataset.river=r.x.code;b.textContent='查看';b.onclick=()=>openYieldRiver(r.x);td.append(b);tr.append(td);body.append(tr);loadRiverMini(b);
  }
- const note=document.createElement('p');note.textContent='顯示 '+Math.min(shown.length,100)+' / '+shown.length+' 筆｜行情：'+(q.fetched_at||'日期未提供');target.append(note);
+ const note=document.createElement('p');note.textContent='顯示 '+Math.min(shown.length,limit)+' / '+shown.length+' 筆｜行情：'+(q.fetched_at||'日期未提供');target.append(note);
  };
- search.oninput=draw;filter.onchange=draw;draw();
+ const setLimit=n=>{limit=Math.max(10,Math.min(1000,n));if(!Array.from(limitSelect.options).some(o=>Number(o.value)===limit))limitSelect.add(new Option(String(limit),String(limit)));limitSelect.value=String(limit);try{localStorage.setItem(pref,String(limit))}catch{}draw()};limitSelect.onchange=()=>setLimit(Number(limitSelect.value));$('listless').onclick=()=>setLimit(limit-10);$('listmore').onclick=()=>setLimit(limit+10);search.oninput=draw;filter.onchange=draw;setLimit(limit);
  }catch(e){status.textContent='資料讀取失敗：'+e.message}
 }
 </script></html>
