@@ -25,17 +25,30 @@ def archive(day):
     tmp.replace(path)
     return True
 
+def pending_days(start,today,state):
+    days=[start+dt.timedelta(days=n) for n in range((today-start).days+1)]
+    days=[d for d in days if d.weekday()<5 and not (ROOT/"twse"/(d.strftime("%Y%m%d")+".json")).exists()]
+    return sorted(days,key=lambda d:(state.get(d.isoformat(),{}).get("attempted_at",""),d))
+
 def main():
-    today=dt.date.today()
+    today=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
     start=dt.date.fromisoformat(os.getenv("BACKTEST_START",str(today-dt.timedelta(days=3660))))
-    limit=int(os.getenv("BACKTEST_BATCH","10"))
-    attempts=0
-    for n in range((today-start).days+1):
-        day=start+dt.timedelta(days=n)
-        if day.weekday()>=5 or (ROOT/"twse"/(day.strftime("%Y%m%d")+".json")).exists(): continue
-        if attempts>=limit: break
-        attempts+=1
-        try: print(day,archive(day))
-        except Exception as exc: print(day,"UNVERIFIED",str(exc))
+    limit=max(1,int(os.getenv("BACKTEST_BATCH","10")))
+    ROOT.mkdir(parents=True,exist_ok=True)
+    ledger=ROOT/"twse-progress.json"
+    state=json.loads(ledger.read_text()) if ledger.exists() else {}
+    for day in pending_days(start,today,state)[:limit]:
+        key=day.isoformat()
+        record={"attempted_at":dt.datetime.now(dt.timezone.utc).isoformat(),"attempts":state.get(key,{}).get("attempts",0)+1}
+        try:
+            archive(day)
+            record["status"]="archived"
+        except Exception as exc:
+            record.update(status="unverified",error=str(exc))
+        state[key]=record
+        tmp=ledger.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state,ensure_ascii=False),encoding="utf-8")
+        tmp.replace(ledger)
+        print(key,record["status"])
         time.sleep(3)
 if __name__=="__main__": main()
