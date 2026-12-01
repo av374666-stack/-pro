@@ -1,0 +1,37 @@
+name: Dividend calendar
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - scripts/update_dividend_calendar.py
+      - .github/workflows/dividend-calendar.yml
+  schedule:
+    - cron: '20 10 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: dividend-calendar
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test date parser
+        run: |
+          python - <<'PY'
+          from scripts.update_dividend_calendar import date, parse
+          assert date('115/12/01') == '2026-12-01'
+          assert date('2026-02-30') is None
+          assert parse([{'股票代號':'0050','除息日':'115/12/01','現金股利發放日':'115/12/25'}],'fixture')['0050'][0]['pay']=='2026-12-25'
+          PY
+      - run: python scripts/update_dividend_calendar.py
+      - name: Publish calendar
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add data/dividend-calendar.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Update official dividend calendar"
+          git pull --rebase
+          git push
