@@ -34,9 +34,9 @@ def parse(rows,url):
         def pick(names,convert):
             return next((x for n in names if (x:=convert(r.get(key(n))))),None)
         code=pick(("公司代號","股票代號","證券代號","基金代號","ETF代號","SecuritiesCompanyCode","SecuritiesCode","Code","StockCode"),lambda v:str(v or "").strip())
-        ex=pick(("除息日","除息日期","除權息日期","除權息日","除權除息日期","除權/除息日期","除息交易日","ExDividendDate","ExRightDate","ExDate","Date"),date)
+        ex=pick(("除息日","除息日期","除權息日期","除權息日","除權除息日期","除權/除息日期","除息交易日","ExDividendDate","ExRrightsExDividendDate","ExRightDate","ExDate","Date"),date)
         pay=pick(("現金股利發放日","現金股利發放日期","現金股息發放日","現金股息發放日期","股利發放日","收益分配發放日","收益分配發放日期","收益分配給付日","發放日","發放日期","PaymentDate","CashDividendPaymentDate"),date)
-        kind=pick(("除權息","除權息別","除權息類別","權息別","Type"),lambda v:str(v or "").strip())
+        kind=pick(("除權息","除權息別","除權息類別","權息別","ExRrightsExDividend","ExRightsDiviend","Exdividend","Type"),lambda v:str(v or "").strip())
         if kind in ("權","除權"):continue
         if code and re.fullmatch(r"[0-9]{4,6}[A-Z]?",code) and ex:
             out.setdefault(code,[]).append(dict(ex=ex,pay=pay if pay and pay>=ex else None,source=url))
@@ -60,6 +60,9 @@ def main():
         try:
             with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0","Accept":"application/json"}),timeout=40) as f: rows=records(json.load(f))
             parsed=parse(rows,url)
+            if not parsed and "t187ap45_L" in url and rows:
+                status[url]={"ok":False,"not_applicable":True,"reason":"Dividend proposal dataset has no ex-date or payment date","keys":list(rows[0])}
+                continue
             if not parsed:raise ValueError("no recognized records; keys="+str(list(rows[0]) if rows else []))
             for code,events in parsed.items():
                 previous=[e for e in evidence.get(code,[]) if e.get("source")!=url or e["ex"] not in {x["ex"] for x in events}]
