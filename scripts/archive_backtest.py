@@ -9,15 +9,18 @@ import time
 import os
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]/"data"/"backtest"/"raw"
-def archive(day):
+def archive(day, market='twse'):
     date=day.strftime("%Y%m%d")
     url=f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={date}&type=ALLBUT0999&response=json"
-    path=ROOT/"twse"/(date+".json")
+    if market=="tpex":
+        url=f"https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date={day.strftime('%Y/%m/%d')}&id=&response=json"
+    elif market!="twse": raise ValueError("Unknown market")
+    path=ROOT/market/(date+".json")
     if path.exists(): return False
     with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0"}),timeout=60) as response:
         raw=json.load(response)
     tables=raw.get("tables",[])
-    matches=[t for t in tables if "證券代號" in t.get("fields",[]) and "收盤價" in t.get("fields",[]) and t.get("data")]
+    matches=[t for t in tables if any(k in t.get("fields",[]) for k in ("證券代號","代號","股票代號")) and any(k in t.get("fields",[]) for k in ("收盤價","收盤")) and t.get("data")]
     if raw.get("stat")!="OK" or not matches: raise ValueError("No validated daily report")
     path.parent.mkdir(parents=True,exist_ok=True)
     tmp=path.with_suffix(".tmp")
@@ -25,9 +28,9 @@ def archive(day):
     tmp.replace(path)
     return True
 
-def pending_days(start,today,state):
+def pending_days(start,today,state,market="twse"):
     days=[start+dt.timedelta(days=n) for n in range((today-start).days+1)]
-    days=[d for d in days if d.weekday()<5 and not (ROOT/"twse"/(d.strftime("%Y%m%d")+".json")).exists()]
+    days=[d for d in days if d.weekday()<5 and not (ROOT/market/(d.strftime("%Y%m%d")+".json")).exists()]
     return sorted(days,key=lambda d:(state.get(d.isoformat(),{}).get("attempted_at",""),d))
 
 def main():
@@ -35,13 +38,15 @@ def main():
     start=dt.date.fromisoformat(os.getenv("BACKTEST_START",str(today-dt.timedelta(days=3660))))
     limit=max(1,int(os.getenv("BACKTEST_BATCH","10")))
     ROOT.mkdir(parents=True,exist_ok=True)
-    ledger=ROOT/"twse-progress.json"
+    market=os.getenv("BACKTEST_MARKET","twse")
+    if market not in ("twse","tpex"): raise ValueError("Unknown market")
+    ledger=ROOT/(market+"-progress.json")
     state=json.loads(ledger.read_text()) if ledger.exists() else {}
-    for day in pending_days(start,today,state)[:limit]:
+    for day in pending_days(start,today,state,market)[:limit]:
         key=day.isoformat()
         record={"attempted_at":dt.datetime.now(dt.timezone.utc).isoformat(),"attempts":state.get(key,{}).get("attempts",0)+1}
         try:
-            archive(day)
+            archive(day,market)
             record["status"]="archived"
         except Exception as exc:
             record.update(status="unverified",error=str(exc))
