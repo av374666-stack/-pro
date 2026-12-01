@@ -290,7 +290,7 @@ async function showInvestmentList(page){
 
 const strategySpecs={
 8:{title:'被低估股價股票',fields:[['discount','最低低估幅度%',20],['roe','最低ROE%',15]]},
-9:{title:'存股股票',fields:[['yield','每年最低現金殖利率%',5],['roe','最低ROE%',15]]},
+9:{title:'存股股票',fields:[['yield','每年最低現金殖利率%',5],['roe','最低ROE%',15],['streak','最低連續配息年數（0＝不限）',5],['cashflow','營業現金流須為正（1＝是，0＝不限）',1],['payoutMin','最低股利支付率%',30],['payoutMax','最高股利支付率%（1000＝不限）',90],['minScore','最低完整智慧評分（0–100）',0]]},
 10:{title:'成長股股票',fields:[['revenue','最低年營收成長%',15],['eps','最低年EPS成長%',15],['roe','最低ROE%',15]]}
 };
 function strategyRank(page,f,price,date,threshold,years){
@@ -309,8 +309,10 @@ function strategyRank(page,f,price,date,threshold,years){
  if(discount<threshold.discount||f.roe_pct<threshold.roe||f.operating_cash_flow<=0||score.pe>=f.industry_pe)return false;
  rank=discount;
  }else if(page===9){
- if(!profitable||!yields.every(v=>finite(v)&&v>=0)||!finite(f.dividend_streak_years)||!finite(f.payout_ratio_pct)||f.annual_yield_verified!==true)return null;
- if(yields.some(v=>v<threshold.yield)||f.roe_pct<threshold.roe||f.dividend_streak_years<5||f.operating_cash_flow<=0||f.payout_ratio_pct<30||f.payout_ratio_pct>90)return false;
+ if(!profits.every(finite)||!yields.every(v=>finite(v)&&v>=0)||f.annual_yield_verified!==true)return null;
+ if(threshold.streak>0&&!finite(f.dividend_streak_years))return null;
+ if((threshold.payoutMin>0||threshold.payoutMax<1000)&&!finite(f.payout_ratio_pct))return null;
+ if(!profitable||yields.some(v=>v<threshold.yield)||f.roe_pct<threshold.roe||(threshold.streak>0&&f.dividend_streak_years<threshold.streak)||(threshold.cashflow===1&&f.operating_cash_flow<=0)||(threshold.payoutMin>0&&f.payout_ratio_pct<threshold.payoutMin)||(threshold.payoutMax<1000&&f.payout_ratio_pct>threshold.payoutMax)||score.score<threshold.minScore)return false;
  rank=yields.reduce((a,b)=>a+b,0)/3;
  }else{
  if(!profits.every(finite)||!revenues.every(finite)||!finite(f.eps_growth_pct)||!Array.isArray(f.annual_operating_margin_pct)||f.annual_operating_margin_pct.length!==3||!f.annual_operating_margin_pct.every(finite))return null;
@@ -326,17 +328,19 @@ async function showStrategyStocks(page){
  const target=$('strategyrows'),status=$('strategystatus'),fields=$('strategyfields');let prefs={};try{prefs=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
  let limit=Number.isInteger(prefs.limit)?Math.max(10,Math.min(1000,prefs.limit)):10;
  const threshold={},inputs={};
- for(const [k,label,def] of spec.fields){const l=document.createElement('label'),i=document.createElement('input');i.type='number';i.min='0';i.max='1000';i.step='0.1';i.value=typeof prefs[k]==='number'&&prefs[k]>=0&&prefs[k]<=1000?prefs[k]:def;threshold[k]=Number(i.value);inputs[k]=i;l.append(label+' ',i);fields.append(l);}
+ for(const [k,label,def] of spec.fields){const l=document.createElement('label'),i=document.createElement('input');i.type='number';i.min='0';i.max=k==='minScore'?'100':k==='cashflow'?'1':'1000';i.step=['cashflow','streak','minScore'].includes(k)?'1':'0.1';i.value=typeof prefs[k]==='number'&&prefs[k]>=0&&prefs[k]<=1000?prefs[k]:def;threshold[k]=Number(i.value);inputs[k]=i;l.append(label+' ',i);fields.append(l);}
  let rows=null;
- const save=()=>{try{localStorage.setItem(key,JSON.stringify({...threshold,limit}))}catch{}};
+ let sortMode=prefs.sortMode==='score'?'score':'yield';
+ if(page===9){const note=document.createElement('p');note.textContent='須近三年持續獲利、完整智慧評分及已核驗年度殖利率。支付率不限請設最低0、最高1000。';fields.append(note);const select=document.createElement('select');select.add(new Option('三年平均殖利率排名','yield'));select.add(new Option('智慧評分排名','score'));select.value=sortMode;select.onchange=()=>{sortMode=select.value;save();draw()};fields.append(select);}
+ const save=()=>{try{localStorage.setItem(key,JSON.stringify({...threshold,limit,sortMode}))}catch{}};
  const draw=()=>{if(!target.isConnected||!rows)return;const years=[1,2,3].map(n=>Number(new Intl.DateTimeFormat('en',{timeZone:'Asia/Taipei',year:'numeric'}).format(new Date()))-n);let missing=0;const ranked=[];
  for(const {x,f} of rows){const price=verifiedPrice(x),v=strategyRank(page,f,price,x.date,threshold,years);if(v===null)missing++;else if(v)ranked.push({x,f,price,...v});}
- ranked.sort((a,b)=>b.rank-a.rank||String(a.x.code).localeCompare(String(b.x.code)));
+ ranked.sort((a,b)=>(page===9&&sortMode==='score'?b.score.score-a.score.score||b.rank-a.rank:b.rank-a.rank||b.score.score-a.score.score)||String(a.x.code).localeCompare(String(b.x.code)));
  status.textContent='符合 '+ranked.length+' 檔｜資料不足 '+missing+' 檔｜共 '+rows.length+' 檔｜顯示 '+Math.min(limit,ranked.length)+' 筆';
  target.replaceChildren();if(!ranked.length){target.textContent='目前沒有可核驗且符合全部條件的股票；缺少歷史資料不列入排名。';return;}
- for(const [idx,r] of ranked.slice(0,limit).entries()){const d=document.createElement('div');d.className='pro-card';const h=document.createElement('h3');h.textContent=(idx+1)+'. '+r.x.code+' '+r.x.name;const info=document.createElement('p');info.textContent='排名指標 '+r.rank.toFixed(2)+'｜現價 '+r.price+'｜試算合理價 '+(r.fair?.toFixed(2)??'—')+'｜EPS '+r.f.ttm_eps+'｜ROE '+r.f.roe_pct+'%｜智慧評分 '+r.score.score;const a=document.createElement('a');a.href=r.f.source_url;a.textContent='財報來源 '+r.f.as_of;const b=document.createElement('button');b.textContent='殖利率河流圖';b.onclick=()=>openYieldRiver(r.x);d.append(h,info,a,b);target.append(d);}
+ for(const [idx,r] of ranked.slice(0,limit).entries()){const d=document.createElement('div');d.className='pro-card';const h=document.createElement('h3');h.textContent=(idx+1)+'. '+r.x.code+' '+r.x.name;const info=document.createElement('p');info.textContent='排名指標 '+r.rank.toFixed(2)+'｜現價 '+r.price+'｜試算合理價 '+(r.fair?.toFixed(2)??'—')+'｜EPS '+r.f.ttm_eps+'｜ROE '+r.f.roe_pct+'%｜智慧評分 '+r.score.score;const a=document.createElement('a');a.href=r.f.source_url;a.textContent='財報來源 '+r.f.as_of;const b=document.createElement('button');b.textContent='殖利率河流圖';b.onclick=()=>openYieldRiver(r.x);d.append(h,info,a,b);if(page===9){const detail=document.createElement('p');detail.textContent='連續配息 '+(r.f.dividend_streak_years??'資料不足')+' 年｜營業現金流 '+r.f.operating_cash_flow+'｜股利支付率 '+(r.f.payout_ratio_pct??'資料不足')+'%｜'+['獲利能力','財務體質','成長能力','股價估值','股利表現'].map((n,i)=>n+' '+r.score.parts[i].toFixed(1)+'/'+[25,20,20,25,10][i]).join('｜');d.append(detail)}target.append(d);}
  };
- for(const [k] of spec.fields)inputs[k].onchange=()=>{const v=inputs[k].valueAsNumber;if(Number.isFinite(v)&&v>=0&&v<=1000){threshold[k]=v;save();draw()}else inputs[k].value=threshold[k]};
+ for(const [k] of spec.fields)inputs[k].onchange=()=>{const v=inputs[k].valueAsNumber;if(Number.isFinite(v)&&v>=0&&v<=Number(inputs[k].max)&&(!['cashflow','streak','minScore'].includes(k)||Number.isInteger(v))&&(k!=='payoutMin'||v<=threshold.payoutMax)&&(k!=='payoutMax'||v>=threshold.payoutMin)){threshold[k]=v;save();draw()}else inputs[k].value=threshold[k]};
  $('strategyreset').onclick=()=>{for(const [k,,def] of spec.fields){threshold[k]=def;inputs[k].value=def}limit=10;save();draw()};
  $('strategyless').onclick=()=>{limit=Math.max(10,limit-10);save();draw()};$('strategymore').onclick=()=>{limit=Math.min(1000,limit+10);save();draw()};$('strategyrefresh').onclick=()=>showStrategyStocks(page);
  try{const [q,f]=await Promise.all(['quotes','fundamentals'].map(async n=>{const r=await fetch('./data/'+n+'.json',{cache:'no-store'});if(!r.ok)throw Error(n+' HTTP '+r.status);return r.json()}));const lookup=new Map();for(const a of f.normalized||[]){const k=String(a.market).toUpperCase()+':'+a.code;lookup.set(k,lookup.has(k)?null:a)}rows=q.rows.filter(x=>quoteType(x)==='stock').map(x=>({x,f:lookup.get(String(x.market).toUpperCase()+':'+x.code)}));draw()}catch(e){if(status.isConnected)status.textContent='資料讀取失敗：'+e.message}
