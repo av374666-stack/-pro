@@ -1,0 +1,18 @@
+{
+  "stocks": {},
+  "status": {
+    "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL": {
+      "ok": false,
+      "error": "no recognized records"
+    },
+    "https://openapi.twse.com.tw/v1/opendata/t187ap45_L": {
+      "ok": false,
+      "error": "no recognized records"
+    },
+    "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily": {
+      "ok": false,
+      "error": "no recognized records"
+    }
+  },
+  "updated": "2026-12-01T10:27:41.895847+00:00"
+}
