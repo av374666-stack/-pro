@@ -1,0 +1,42 @@
+name: ETF annual yield
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 11 * * *'
+  push:
+    paths:
+      - scripts/update_etf_annual.py
+      - data/etf-annual-verified-input.json
+      - .github/workflows/etf-annual.yml
+permissions:
+  contents: write
+concurrency:
+  group: etf-annual
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test split adjustment and rejection
+        run: |
+          python - <<'PY'
+          from scripts.update_etf_annual import annual_yield, build
+          r=dict(year=2025,verified=True,complete=True,split_verified=True,year_end_close=50,close_date='2025-12-31',sources=['test'],market='TWSE',code='TEST',dividends=[dict(ex_date='2025-06-01',cash=4,shares_at_year_end_per_ex_date_share=2,event_id='a')])
+          assert annual_yield(r)==4
+          assert build([r],[2023,2024,2025])==[]
+          r['split_verified']=False
+          assert build([r],[2025])==[]
+          PY
+      - run: python scripts/update_etf_annual.py
+      - name: Publish database
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/etf-annual.json
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish verified annual ETF yields'
+          git pull --rebase
+          git push
