@@ -14,11 +14,34 @@
     "price_basis_verified": false
   },
   "0050": {
-    "status": "pending_official_evidence",
+    "status": "official_event_confirmed_coverage_pending",
     "coverage_start": null,
     "coverage_end": null,
-    "events": [],
-    "price_basis_verified": false
+    "events": [
+      {
+        "date": "2025-06-18",
+        "ratio": 4,
+        "source_url": "https://www.twse.com.tw/staticFiles/news/news/tsecnews/8a8216d696b406fc0196ce290acb0065.pdf",
+        "announcement_date": "2025-05-14",
+        "last_trade_date": "2025-06-10",
+        "last_close": 188.65,
+        "reference_price": 47.16,
+        "issuer_disclosure_url": "https://wwwc.twse.com.tw/zh/ETFortune/announcement?company=A00005&date=20250617&fund=0050&seq=1&type=all"
+      }
+    ],
+    "price_basis_verified": false,
+    "observed_provider_rows": [
+      {
+        "date": "2025-06-10",
+        "close": 188.65,
+        "trailing_cash": 3.7
+      },
+      {
+        "date": "2025-06-18",
+        "close": 47.57,
+        "trailing_cash": 3.7
+      }
+    ]
   },
   "0056": {
     "status": "pending_official_evidence",
