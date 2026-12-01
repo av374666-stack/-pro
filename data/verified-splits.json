@@ -1,0 +1,37 @@
+{
+  "2317": {
+    "status": "pending_official_evidence",
+    "coverage_start": null,
+    "coverage_end": null,
+    "events": [],
+    "price_basis_verified": false
+  },
+  "2330": {
+    "status": "pending_official_evidence",
+    "coverage_start": null,
+    "coverage_end": null,
+    "events": [],
+    "price_basis_verified": false
+  },
+  "0050": {
+    "status": "pending_official_evidence",
+    "coverage_start": null,
+    "coverage_end": null,
+    "events": [],
+    "price_basis_verified": false
+  },
+  "0056": {
+    "status": "pending_official_evidence",
+    "coverage_start": null,
+    "coverage_end": null,
+    "events": [],
+    "price_basis_verified": false
+  },
+  "00878": {
+    "status": "pending_official_evidence",
+    "coverage_start": null,
+    "coverage_end": null,
+    "events": [],
+    "price_basis_verified": false
+  }
+}
