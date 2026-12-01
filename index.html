@@ -160,11 +160,10 @@ function openYieldRiver(x){
  shape('polyline',{points:path(r=>r.close),fill:'none',stroke:'#fff','stroke-width':2});
  const fmt=v=>Number(v.toPrecision(4)).toString();
  function label(x,y,value,anchor='start',size=14){const el=shape('text',{x,y,fill:'#ddd','font-size':size,'text-anchor':anchor});el.textContent=value;return el}
- label(51,15,'元','end');
  for(let i=0;i<=5;i++){const v=max*i/5,y=Y(v);shape('line',{x1:57,x2:348,y1:y,y2:y,stroke:'#fff','stroke-opacity':.15});label(52,y+5,fmt(v),'end')}
  for(let i=0;i<3;i++){const j=Math.round(i*(b.length-1)/2);label(X(j),295,b[j].date,i===0?'start':i===2?'end':'middle',13)}
  const last=b[b.length-1],p=levels.map(y=>last.trailing_cash/y),ranges=['≥'+fmt(p[0]),fmt(p[1])+'–'+fmt(p[0]),fmt(p[2])+'–'+fmt(p[1]),fmt(p[3])+'–'+fmt(p[2]),'≤'+fmt(p[3])];
- const legend=document.createElement('div');legend.className='river-legend';const legendTitle=document.createElement('p');legendTitle.textContent='末日區間（元）';
+ const legend=document.createElement('div');legend.className='river-legend';const legendTitle=document.createElement('p');legendTitle.textContent='區間（元）';
  ['#74333d','#92603c','#8d7943','#426c55','#285a47'].forEach((c,i)=>{const item=document.createElement('span'),swatch=document.createElement('i');swatch.style.background=c;item.append(swatch,document.createTextNode(ranges[i]));legend.append(item)});
  const line=shape('line',{x1:57,x2:57,y1:20,y2:275,stroke:'#ddd',visibility:'hidden'});
  const horizontal=shape('line',{x1:57,x2:348,y1:20,y2:20,stroke:'#ddd',visibility:'hidden'});const info=document.createElement('p');info.hidden=true;info.style.display='none';
