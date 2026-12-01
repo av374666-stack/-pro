@@ -57,6 +57,28 @@ def licensed_backup(key):
     v=row(x['value'],x['change'],x['date'],source)
     if key=='tx': v['contract']=x['contract']
     return v
+def finmind_backup(key):
+    if os.getenv('FINMIND_INDEX_ALLOWED')!='true': raise ValueError('FinMind permission not configured')
+    if key!='taiex': raise ValueError('unsupported instrument')
+    params={'dataset':'TaiwanStockPrice','data_id':'TAIEX','start_date':(dt.date.today()-dt.timedelta(days=14)).isoformat()}
+    url='https://api.finmindtrade.com/api/v4/data?'+urllib.parse.urlencode(params)
+    token=os.getenv('FINMIND_TOKEN')
+    req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token} if token else {})
+    with urllib.request.urlopen(req,timeout=30) as f: data=json.load(f)
+    rows=sorted(data['data'],key=lambda x:x['date'])
+    a,b=rows[-2:]
+    return row(b['close'],num(b['close'])-num(a['close']),b['date'],url)
+def yahoo_backup(key):
+    if os.getenv('YAHOO_INDEX_ALLOWED')!='true': raise ValueError('Yahoo permission not configured')
+    if key!='taiex': raise ValueError('unsupported instrument')
+    url='https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=5d&interval=1d'
+    x=get(url)['chart']['result'][0]
+    if x['meta']['symbol']!='^TWII': raise ValueError('wrong symbol')
+    pairs=[(t,c) for t,c in zip(x['timestamp'],x['indicators']['quote'][0]['close']) if c is not None]
+    a,b=pairs[-2:]
+    day=dt.datetime.fromtimestamp(b[0],dt.timezone(dt.timedelta(hours=8))).date()
+    if day>=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date(): raise ValueError('daily bar not confirmed closed')
+    return row(b[1],num(b[1])-num(a[1]),day,url)
 def choose(key, providers, previous):
     errors=[]
     for name,fn in providers:
@@ -76,6 +98,7 @@ def main():
     for key,fn in [('taiex',twse),('otc',tpex),('tx',taifex)]:
         providers=[('official',fn)]
         if key=='taiex': providers.append(('TWSE alternate',twse_backup))
+        if key=='taiex': providers.extend([('FinMind',lambda: finmind_backup(key)),('Yahoo Finance',lambda: yahoo_backup(key))])
         providers.append(('licensed backup',lambda key=key: licensed_backup(key)))
         v,errors=choose(key,providers,old.get(key,{}))
         diagnostics[key]=errors
