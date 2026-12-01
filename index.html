@@ -143,7 +143,7 @@ function openYieldRiver(x){
  close.textContent='關閉';close.onclick=()=>d.close();d.append(controls,status,chart,close);
  let years=5,rows=[],source='',zoom=1;
  function render(){
- chart.replaceChildren();status.textContent='';
+ chart.replaceChildren();status.style.display='';status.textContent='';
  if(/^[0-9]+[LR]$/.test(x.code)){status.textContent='槓桿／反向ETF不適用殖利率估值';return}
  const cutoff=new Date();cutoff.setFullYear(cutoff.getFullYear()-years);
  const a=rows.filter(r=>Date.parse(r.date)>=+cutoff&&Number.isFinite(r.close)&&r.close>0&&Number.isFinite(r.trailing_cash)&&r.trailing_cash>0);
@@ -164,7 +164,7 @@ function openYieldRiver(x){
  svg.onpointerdown=e=>{svg.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e.clientX);if(pointers.size===2)distance=Math.abs([...pointers.values()][0]-[...pointers.values()][1])};
  svg.onpointermove=e=>{if(pointers.has(e.pointerId))pointers.set(e.pointerId,e.clientX);if(pointers.size===2)return;const rect=svg.getBoundingClientRect(),i=Math.max(0,Math.min(b.length-1,Math.round(((e.clientX-rect.left)/rect.width*330-35)/280*(b.length-1))));line.setAttribute('x1',X(i));line.setAttribute('x2',X(i));line.setAttribute('visibility','visible');horizontal.setAttribute('y1',Y(b[i].close));horizontal.setAttribute('y2',Y(b[i].close));horizontal.setAttribute('visibility','visible');info.textContent=b[i].date+' 股價 '+b[i].close+' 元｜殖利率 '+(100*b[i].trailing_cash/b[i].close).toFixed(2)+'%'};
  svg.onpointerup=e=>{if(pointers.size===2&&distance>0){const now=Math.abs([...pointers.values()][0]-[...pointers.values()][1]);zoom=Math.max(1,Math.min(10,zoom*now/distance));pointers.clear();render()}else pointers.delete(e.pointerId)};svg.onpointercancel=()=>pointers.clear();
- chart.append(svg,info);status.textContent='來源：'+source+'｜'+a[0].date+' 至 '+a[a.length-1].date+'｜歷史殖利率分位估值，非買賣建議';
+ chart.append(svg,info);status.textContent='來源：'+source+'｜'+a[0].date+' 至 '+a[a.length-1].date+'｜歷史殖利率分位估值，非買賣建議';status.style.display='none';
  }
  [1,3,5,10].forEach(n=>{const b=document.createElement('button');b.textContent=n+'年';b.onclick=()=>{years=n;zoom=1;render()};controls.append(b)});
  d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal();status.textContent='讀取歷史資料…';
