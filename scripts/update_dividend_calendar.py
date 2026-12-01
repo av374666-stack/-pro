@@ -10,7 +10,11 @@ def date(v):
     s=str(v or "").strip().replace("民國","").replace("年","/").replace("月","/").replace("日","")
     m=re.fullmatch(r"(\d{2,4})[./-](\d{1,2})[./-](\d{1,2})",s)
     if not m:m=re.fullmatch(r"(\d{3,4})(\d{2})(\d{2})",s)
-    if not m:return None
+    if not m:
+        for fmt in ("%b %d, %Y","%B %d, %Y","%d %b %Y"):
+            try:return datetime.datetime.strptime(s,fmt).date().isoformat()
+            except ValueError:pass
+        return None
     y,a,b=map(int,m.groups())
     try:return datetime.date(y+1911 if y<1911 else y,a,b).isoformat()
     except ValueError:return None
@@ -53,6 +57,7 @@ def merge(events):
         result.append(dict(ex=ex,pay=pays[0] if len(pays)==1 else None,source=sources[0] if sources else None,sources=sources,pay_candidates=pays,conflict=len(pays)>1))
     return result
 TSMC_URL="https://investor.tsmc.com/chinese/dividends"
+TSMC_URLS=[TSMC_URL,"https://investor.tsmc.com/english/dividends"]
 def tsmc_events(html):
     from html.parser import HTMLParser
     class Table(HTMLParser):
@@ -92,12 +97,14 @@ def main():
                 evidence[code]=previous+events
             status[url]={"ok":True,"records":sum(map(len,parsed.values())),"keys":list(rows[0])}
         except Exception as e:status[url]={"ok":False,"error":str(e)}
-    try:
-        with urllib.request.urlopen(urllib.request.Request(TSMC_URL,headers={"User-Agent":"Mozilla/5.0"}),timeout=40) as f: events=tsmc_events(f.read().decode("utf-8"))
-        if not events:raise ValueError("no recognized TSMC common share rows")
-        evidence["2330"]=[e for e in evidence.get("2330",[]) if e.get("source")!=TSMC_URL]+events
-        status[TSMC_URL]={"ok":True,"records":len(events)}
-    except Exception as e:status[TSMC_URL]={"ok":False,"error":str(e)}
+    for tsmc_url in TSMC_URLS:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(tsmc_url,headers={"User-Agent":"Mozilla/5.0","Accept":"text/html","Accept-Language":"zh-TW,en;q=0.8"}),timeout=40) as f: events=tsmc_events(f.read().decode("utf-8"))
+            if not events:raise ValueError("no recognized TSMC common share rows")
+            for event in events:event["source"]=tsmc_url
+            evidence["2330"]=[e for e in evidence.get("2330",[]) if e.get("source")!=tsmc_url]+events
+            status[tsmc_url]={"ok":True,"records":len(events)}
+        except Exception as e:status[tsmc_url]={"ok":False,"error":str(e)}
     stocks={code:merge(events) for code,events in evidence.items()}
     p.parent.mkdir(exist_ok=True)
     p.write_text(json.dumps({"stocks":stocks,"evidence":evidence,"status":status,"updated":datetime.datetime.now(datetime.timezone.utc).isoformat()},ensure_ascii=False,indent=2))
