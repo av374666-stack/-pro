@@ -12,6 +12,7 @@ def simulate(rows, events, capital, fee=0.001425, tax=0.003, reinvest=True):
     byday={}
     for e in events:
         d=date.fromisoformat(e["date"])
+        if e["type"]=="cash_payment": raise ValueError("Use cash_dividend with ex-date and payment date")
         if dates[0]<d<=dates[-1] and d not in dates: raise ValueError("Event date missing from prices")
         byday.setdefault(d,[]).append(e)
     cash=float(capital)
@@ -22,6 +23,8 @@ def simulate(rows, events, capital, fee=0.001425, tax=0.003, reinvest=True):
     peak=capital
     drawdown=0
     dividends=0
+    receivables={}
+    seen=set()
     for i,(d,p) in enumerate(zip(dates,prices)):
         if i:
             for e in byday.get(d,[]):
@@ -30,18 +33,24 @@ def simulate(rows, events, capital, fee=0.001425, tax=0.003, reinvest=True):
                 if e["type"]=="split":
                     if v<=0 or not (shares*v).is_integer(): raise ValueError("Unresolved fractional split")
                     shares=int(shares*v)
-                elif e["type"]=="cash_payment":
-                    # Caller must supply entitlement-adjusted cash for this holding.
-                    cash+=v
-                    dividends+=v
+                elif e["type"]=="cash_dividend":
+                    pay=date.fromisoformat(e["payment_date"])
+                    if pay<d: raise ValueError("Payment before entitlement")
+                    key=(d,pay,v)
+                    if key in seen: raise ValueError("Duplicate dividend")
+                    seen.add(key)
+                    receivables[pay]=receivables.get(pay,0)+shares*v
                 else: raise ValueError("Unknown corporate action")
-            if reinvest and byday.get(d):
+            paid=sum(receivables.pop(k) for k in list(receivables) if k<=d)
+            cash+=paid
+            dividends+=paid
+            if reinvest and paid:
                 n=math.floor(cash/(p*(1+fee)))
                 if n:
                     cash-=n*p*(1+fee)
                     shares+=n
                     trades.append(dict(date=str(d),side="buy",shares=n,price=p))
-        equity=cash+shares*p*(1-fee-tax)
+        equity=cash+shares*p*(1-fee-tax)+sum(receivables.values())
         peak=max(peak,equity)
         drawdown=min(drawdown,equity/peak-1)
         curve.append(dict(date=str(d),equity=equity))
