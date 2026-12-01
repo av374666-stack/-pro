@@ -1,5 +1,5 @@
 """Fetch official daily index snapshots; missing data stays missing."""
-import json, urllib.request, datetime as dt, pathlib, math
+import json, urllib.request, datetime as dt, pathlib, math, os, urllib.parse
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUT=ROOT/'data'/'indices.json'
 def get(url):
@@ -34,20 +34,55 @@ def taifex():
     result=row(x['Close'],x['Change'],x['Date'],url)
     result['contract']=x['ContractMonth(Week)']
     return result
+def twse_backup():
+    url='https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json'
+    data=get(url)
+    if data.get('stat')!='OK': raise ValueError('TWSE status')
+    fields=data['fields']
+    i=fields.index('發行量加權股價指數')
+    j=fields.index('漲跌點數')
+    return max((row(x[i],x[j],x[0],url) for x in data['data']),key=lambda x:x['date'])
+def licensed_backup(key):
+    # Only enable a provider explicitly authorized for public redistribution.
+    if os.getenv('INDEX_BACKUP_REDISTRIBUTION_ALLOWED')!='true':
+        raise ValueError('backup not authorized')
+    url=os.environ['INDEX_BACKUP_URL']
+    if urllib.parse.urlparse(url).scheme!='https': raise ValueError('HTTPS required')
+    req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['INDEX_BACKUP_TOKEN']})
+    with urllib.request.urlopen(req,timeout=30) as f: x=json.load(f)['indices'][key]
+    if x.get('kind')!='daily' or x.get('instrument')!=key: raise ValueError('instrument or session mismatch')
+    if key=='tx' and not str(x.get('contract','')).isdigit(): raise ValueError('missing contract')
+    source=x['source_url']
+    if urllib.parse.urlparse(source).scheme!='https': raise ValueError('invalid source')
+    v=row(x['value'],x['change'],x['date'],source)
+    if key=='tx': v['contract']=x['contract']
+    return v
+def choose(key, providers, previous):
+    errors=[]
+    for name,fn in providers:
+        try:
+            v=fn()
+            if v['date']<previous.get('date',''): raise ValueError('older snapshot')
+            if v['date']>dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat(): raise ValueError('future date')
+            return {**v,'provider':name,'stale':False},errors
+        except Exception as e:
+            errors.append({'provider':name,'error':type(e).__name__})
+    return ({**previous,'stale':True} if previous else None),errors
 def main():
     try: old=json.loads(OUT.read_text()).get('indices',{})
     except (OSError,ValueError): old={}
     result={}
+    diagnostics={}
     for key,fn in [('taiex',twse),('otc',tpex),('tx',taifex)]:
-        try:
-            v=fn()
-            if v['date']<old.get(key,{}).get('date',''): raise ValueError('older snapshot')
-            result[key]=v
-        except Exception as e:
-            print(key,type(e).__name__)
-            if key in old: result[key]={**old[key],'stale':True}
+        providers=[('official',fn)]
+        if key=='taiex': providers.append(('TWSE alternate',twse_backup))
+        providers.append(('licensed backup',lambda key=key: licensed_backup(key)))
+        v,errors=choose(key,providers,old.get(key,{}))
+        diagnostics[key]=errors
+        if v: result[key]=v
+        print(key,errors)
     OUT.parent.mkdir(exist_ok=True)
     tmp=OUT.with_suffix('.tmp')
-    tmp.write_text(json.dumps(dict(indices=result,checked_at=dt.datetime.now(dt.timezone.utc).isoformat()),ensure_ascii=False))
+    tmp.write_text(json.dumps(dict(indices=result,diagnostics=diagnostics,checked_at=dt.datetime.now(dt.timezone.utc).isoformat()),ensure_ascii=False))
     tmp.replace(OUT)
 if __name__=='__main__': main()
