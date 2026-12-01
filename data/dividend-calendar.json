@@ -10159,7 +10159,11 @@
     "https://www.twse.com.tw/rwd/zh/ETF/ETFDIST?response=json": {
       "ok": false,
       "error": "Expecting value: line 1 column 1 (char 0)"
+    },
+    "https://investor.tsmc.com/chinese/dividends": {
+      "ok": false,
+      "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-01T10:29:35.185931+00:00"
+  "updated": "2026-12-01T10:30:55.447645+00:00"
 }
