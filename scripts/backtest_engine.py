@@ -57,3 +57,30 @@ def simulate(rows, events, capital, fee=0.001425, tax=0.003, reinvest=True):
     end=curve[-1]["equity"]
     years=(dates[-1]-dates[0]).days/365.2425
     return dict(final=end,total_return=end/capital-1,cagr=(end/capital)**(1/years)-1 if years else None,max_drawdown=drawdown,dividends=dividends,curve=curve,trades=trades)
+
+def simulate_portfolio(assets, capital, years, fee=0.001425, reinvest=True):
+    """Fixed initial allocation, no periodic rebalancing; verified inputs required externally."""
+    if years not in (5,10) or not assets: raise ValueError("Select 5 or 10 years and assets")
+    if not math.isfinite(capital) or capital<=0: raise ValueError("Invalid capital")
+    weights=[float(a["weight"]) for a in assets]
+    if any(not math.isfinite(w) or w<=0 for w in weights) or not math.isclose(sum(weights),1): raise ValueError("Weights must sum to one")
+    codes=[a["code"] for a in assets]
+    if len(set(codes))!=len(codes): raise ValueError("Duplicate security")
+    calendar=[r["date"] for r in assets[0]["rows"]]
+    if not calendar: raise ValueError("Missing prices")
+    start,end=map(date.fromisoformat,(calendar[0],calendar[-1]))
+    if abs((end-start).days-years*365.2425)>7: raise ValueError("Incomplete requested period")
+    results=[]
+    for a,w in zip(assets,weights):
+        if [r["date"] for r in a["rows"]]!=calendar: raise ValueError("Mismatched trading calendars")
+        if a["type"] not in ("stock","etf"): raise ValueError("Unknown security type")
+        # Explicit caller-supplied tax: historical rates must be verified separately.
+        results.append(simulate(a["rows"],a["events"],capital*w,fee=fee,tax=float(a["tax"]),reinvest=reinvest))
+    curve=[dict(date=d,equity=sum(r["curve"][i]["equity"] for r in results)) for i,d in enumerate(calendar)]
+    peak=capital
+    drawdown=0
+    for row in curve:
+        peak=max(peak,row["equity"])
+        drawdown=min(drawdown,row["equity"]/peak-1)
+    final=curve[-1]["equity"]
+    return dict(final=final,total_return=final/capital-1,cagr=(final/capital)**(365.2425/(end-start).days)-1,max_drawdown=drawdown,curve=curve,dividends=sum(r["dividends"] for r in results),trades=sorted([dict(t,code=a["code"]) for a,r in zip(assets,results) for t in r["trades"]],key=lambda t:t["date"]))
