@@ -151,18 +151,26 @@ function openYieldRiver(x){
  const yields=a.map(r=>r.trailing_cash/r.close).sort((a,b)=>a-b);
  const levels=[.2,.4,.6,.8].map(p=>yields[Math.floor(p*(yields.length-1))]);
  const b=a.slice(-Math.max(12,Math.ceil(a.length/zoom))),max=Math.max(...b.map(r=>Math.max(r.close,r.trailing_cash/levels[0])))*1.05;
- const X=i=>35+i*280/(b.length-1),Y=v=>190-v/max*170;
+ const X=i=>43+i*207/(b.length-1),Y=v=>190-v/max*170;
  const path=fn=>b.map((r,i)=>X(i)+','+Y(fn(r))).join(' ');
- const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 330 220');svg.style.width='100%';svg.style.touchAction='none';
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 360 220');svg.style.width='100%';svg.style.touchAction='none';
  function shape(tag,attrs){const el=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,v));svg.append(el);return el}
  const bounds=[()=>max,...levels.map(y=>r=>r.trailing_cash/y),()=>0];
  ['#74333d','#92603c','#8d7943','#426c55','#285a47'].forEach((c,i)=>shape('polygon',{points:path(bounds[i])+' '+path(bounds[i+1]).split(' ').reverse().join(' '),fill:c}));
  shape('polyline',{points:path(r=>r.close),fill:'none',stroke:'#fff','stroke-width':2});
- const line=shape('line',{x1:35,x2:35,y1:15,y2:190,stroke:'#ddd',visibility:'hidden'});
- const horizontal=shape('line',{x1:35,x2:315,y1:15,y2:15,stroke:'#ddd',visibility:'hidden'});const info=document.createElement('p');info.textContent='滑動查看日期及價格；雙指縮放';
+ const fmt=v=>Number(v.toPrecision(4)).toString();
+ function label(x,y,value,anchor='start',size=10){const el=shape('text',{x,y,fill:'#ddd','font-size':size,'text-anchor':anchor});el.textContent=value;return el}
+ label(37,12,'元','end');
+ for(let i=0;i<=5;i++){const v=max*i/5,y=Y(v);shape('line',{x1:43,x2:250,y1:y,y2:y,stroke:'#fff','stroke-opacity':.15});label(38,y+3,fmt(v),'end')}
+ for(let i=0;i<3;i++){const j=Math.round(i*(b.length-1)/2);label(X(j),207,b[j].date,i===0?'start':i===2?'end':'middle',9)}
+ const last=b[b.length-1],p=levels.map(y=>last.trailing_cash/y),ranges=['≥'+fmt(p[0]),fmt(p[1])+'–'+fmt(p[0]),fmt(p[2])+'–'+fmt(p[1]),fmt(p[3])+'–'+fmt(p[2]),'≤'+fmt(p[3])];
+ label(258,12,'末日區間（元）','start',9);
+ ['#74333d','#92603c','#8d7943','#426c55','#285a47'].forEach((c,i)=>{shape('rect',{x:258,y:29+i*31,width:9,height:9,fill:c});label(271,37+i*31,ranges[i],'start',9)});
+ const line=shape('line',{x1:43,x2:43,y1:20,y2:190,stroke:'#ddd',visibility:'hidden'});
+ const horizontal=shape('line',{x1:43,x2:250,y1:20,y2:20,stroke:'#ddd',visibility:'hidden'});const info=document.createElement('p');info.textContent='滑動查看日期及價格；雙指縮放';
  let pointers=new Map(),distance=0;
  svg.onpointerdown=e=>{svg.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e.clientX);if(pointers.size===2)distance=Math.abs([...pointers.values()][0]-[...pointers.values()][1])};
- svg.onpointermove=e=>{if(pointers.has(e.pointerId))pointers.set(e.pointerId,e.clientX);if(pointers.size===2)return;const rect=svg.getBoundingClientRect(),i=Math.max(0,Math.min(b.length-1,Math.round(((e.clientX-rect.left)/rect.width*330-35)/280*(b.length-1))));line.setAttribute('x1',X(i));line.setAttribute('x2',X(i));line.setAttribute('visibility','visible');horizontal.setAttribute('y1',Y(b[i].close));horizontal.setAttribute('y2',Y(b[i].close));horizontal.setAttribute('visibility','visible');info.textContent=b[i].date+' 股價 '+b[i].close+' 元｜殖利率 '+(100*b[i].trailing_cash/b[i].close).toFixed(2)+'%'};
+ svg.onpointermove=e=>{if(pointers.has(e.pointerId))pointers.set(e.pointerId,e.clientX);if(pointers.size===2)return;const rect=svg.getBoundingClientRect(),i=Math.max(0,Math.min(b.length-1,Math.round(((e.clientX-rect.left)/rect.width*360-43)/207*(b.length-1))));line.setAttribute('x1',X(i));line.setAttribute('x2',X(i));line.setAttribute('visibility','visible');horizontal.setAttribute('y1',Y(b[i].close));horizontal.setAttribute('y2',Y(b[i].close));horizontal.setAttribute('visibility','visible');info.textContent=b[i].date+' 股價 '+b[i].close+' 元｜殖利率 '+(100*b[i].trailing_cash/b[i].close).toFixed(2)+'%'};
  svg.onpointerup=e=>{if(pointers.size===2&&distance>0){const now=Math.abs([...pointers.values()][0]-[...pointers.values()][1]);zoom=Math.max(1,Math.min(10,zoom*now/distance));pointers.clear();render()}else pointers.delete(e.pointerId)};svg.onpointercancel=()=>pointers.clear();
  chart.append(svg,info);status.textContent='來源：'+source+'｜'+a[0].date+' 至 '+a[a.length-1].date+'｜歷史殖利率分位估值，非買賣建議';status.style.display='none';
  }
