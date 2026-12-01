@@ -144,8 +144,14 @@ function openYieldRiver(x){
  if(!x)return;
  const d=document.createElement('dialog');d.className='river-dialog';
  const h=document.createElement('h2');h.textContent=x.code+' '+x.name+'｜殖利率河流圖';d.append(h);
- const controls=document.createElement('div'),status=document.createElement('p'),chart=document.createElement('div'),close=document.createElement('button');
- close.textContent='關閉';close.onclick=()=>d.close();d.append(controls,status,chart,close);
+ const controls=document.createElement('div'),status=document.createElement('p'),chart=document.createElement('div');
+ d.append(controls,status,chart);
+ d.setAttribute('aria-label',h.textContent);
+ let outsidePointer=null;
+ const outside=e=>{const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
+ d.addEventListener('pointerdown',e=>{outsidePointer=e.isPrimary&&outside(e)?e.pointerId:null});
+ d.addEventListener('pointercancel',()=>{outsidePointer=null});
+ d.addEventListener('pointerup',e=>{const dismiss=outsidePointer===e.pointerId&&outside(e);outsidePointer=null;if(dismiss)d.close()});
  let years=5,rows=[],source='',zoom=1;
  function render(){
  chart.replaceChildren();status.style.display='';status.textContent='';
