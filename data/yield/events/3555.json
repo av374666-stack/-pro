@@ -1,0 +1,1 @@
+{"source": "https://api.finmindtrade.com/api/v4/data", "code": "3555", "requested_start": "2015-11-23", "requested_end": "2026-12-01", "raw_record_count": 3, "dividends": [{"date": "2017-07-03", "cash": 0.1}, {"date": "2018-07-06", "cash": 1.2}, {"date": "2022-06-30", "cash": 0.2}], "splits": [], "split_coverage_verified": false}
