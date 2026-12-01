@@ -84,11 +84,26 @@ def attach_previous(rows, loader=historical_close):
 
 def main():
     path=pathlib.Path("data/quotes.json")
-    old=json.loads(path.read_text(encoding="utf-8")).get("rows",[]) if path.exists() else []
+    old=json.loads(path.read_text(encoding="utf-8")).get("rows",[]) if path.exists() and path.stat().st_size else []
     prior={(r["market"],r["code"]):r for r in old}
     rows=[]
+    status={}
     for market,url in SOURCES.items():
-        rows.extend(normalize(market,fetch(url)))
+        cached=[r for r in old if r.get("market")==market]
+        try:
+            fresh=normalize(market,fetch(url))
+            for r in fresh:
+                datetime.date.fromisoformat(r["date"])
+            if cached and max(r["date"] for r in fresh)<max(r.get("date","") for r in cached):
+                raise ValueError("Provider returned older snapshot")
+            rows.extend(fresh)
+            status[market]={"ok":True,"count":len(fresh),"source":url}
+        except Exception as exc:
+            rows.extend(cached)
+            status[market]={"ok":False,"count":len(cached),"cached":True,"error":type(exc).__name__}
+            print("Market refresh failed",market,type(exc).__name__)
+    if not rows:
+        raise RuntimeError("No validated quotes or cached data")
     for r in rows:
         prev=prior.get((r["market"],r["code"]),{})
         if not r.get("previous_close") and r["date"] and prev.get("date")==r["date"]:
@@ -96,10 +111,10 @@ def main():
             r["previous_date"]=prev.get("previous_date")
             r["previous_source"]=prev.get("previous_source")
         # A skipped trading session cannot be treated as the previous close.
-    attach_previous(rows)
+    attach_previous([r for r in rows if status[r["market"]]["ok"]])
     path.parent.mkdir(exist_ok=True)
     tmp=path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"fetched_at":datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds"),"rows":rows},ensure_ascii=False),encoding="utf-8")
+    tmp.write_text(json.dumps({"fetched_at":datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds"),"rows":rows,"status":status},ensure_ascii=False),encoding="utf-8")
     tmp.replace(path)
     print("Validated rows:",len(rows))
 if __name__=="__main__": main()
