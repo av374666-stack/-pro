@@ -16,6 +16,54 @@ def fetch(url):
         except Exception:
             if attempt==2: raise
             time.sleep(5*(attempt+1))
+
+def normalize(datasets):
+    """Current snapshot only. Report dates are not original publication dates."""
+    import math
+    def num(v):
+        try:
+            n=float(str(v).replace(",",""))
+            return n if math.isfinite(n) else None
+        except (ValueError,TypeError): return None
+    def code(r): return str(r.get("公司代號") or r.get("SecuritiesCompanyCode") or r.get("CompanyCode") or "")
+    def period(r): return (str(r.get("年度") or r.get("Year") or ""),str(r.get("季別") or r.get("Season") or ""))
+    def date(r):
+        v=str(r.get("出表日期") or r.get("Date") or "")
+        try: return datetime.date(int(v[:3])+1911,int(v[3:5]),int(v[5:7])).isoformat() if len(v)==7 else None
+        except ValueError: return None
+    def unique(rows):
+        out={}
+        for r in rows:
+            k=code(r)
+            if k: out[k]=None if k in out else r
+        return out
+    result=[]
+    for prefix,market in (("","TWSE"),("otc_","TPEx")):
+        income=datasets.get(prefix+"income",{})
+        balance=datasets.get(prefix+"balance",{})
+        revenue=datasets.get(prefix+"revenue",{})
+        bmap=unique(balance.get("rows",[]))
+        rmap=unique(revenue.get("rows",[]))
+        for k,i in unique(income.get("rows",[])).items():
+            if not i or not date(i): continue
+            b=bmap.get(k) or {}
+            if period(i)!=period(b) or not date(b): b={}
+            r=rmap.get(k) or {}
+            assets=num(b.get("資產總計")); debt=num(b.get("負債總計"))
+            sales=num(i.get("營業收入")); gross=num(i.get("營業毛利（毛損）"))
+            year,quarter=period(i)
+            dates=[date(i),date(b),date(r)]
+            row=dict(code=k,market=market,as_of=max(x for x in dates if x),source_url=income.get("source"),report_year=year,report_quarter=quarter,
+                ytd_eps=num(i.get("基本每股盈餘（元）")),ytd_parent_profit=num(i.get("淨利（淨損）歸屬於母公司業主")),ytd_revenue=sales,
+                debt_pct=100*debt/assets if assets and assets>0 and debt is not None and debt>=0 else None,
+                gross_margin_pct=100*gross/sales if sales and sales>0 and gross is not None else None,
+                book_value_per_share=num(b.get("每股參考淨值")),monthly_revenue=num(r.get("營業收入-當月營收")) if date(r) else None,
+                revenue_growth_pct=num(r.get("營業收入-去年同月增減(%)")) if date(r) else None,
+                ttm_eps=None,roe_pct=None,operating_cash_flow=None,profit_growth_pct=None,cash_dividend=None,industry_pe=None,
+                historical_verified=False,source_dates={"income":date(i),"balance":date(b),"revenue":date(r)},source_urls={"income":income.get("source"),"balance":balance.get("source"),"revenue":revenue.get("source")})
+            result.append(row)
+    return result
+
 def refresh(old, loader=fetch):
     now=datetime.datetime.now(datetime.timezone.utc).isoformat()
     datasets=old.get("datasets",{})
@@ -36,7 +84,7 @@ def refresh(old, loader=fetch):
             status[key]={"ok":True,"count":len(rows)}
         except Exception as e:
             status[key]={"ok":False,"error":str(e),"count":len(datasets.get(key,{}).get("rows",[]))}
-    return {**old,"schema_version":1,"attempted_at":now,"datasets":datasets,"status":status}
+    return {**old,"schema_version":1,"attempted_at":now,"datasets":datasets,"status":status,"normalized":normalize(datasets)}
 def main():
     old=json.loads(PATH.read_text(encoding="utf-8")) if PATH.exists() and PATH.stat().st_size else {}
     result=refresh(old)
