@@ -31,6 +31,13 @@ jobs:
           result=refresh(old,unavailable)
           assert result["datasets"]["income"]["rows"]==old["datasets"]["income"]["rows"]
           assert not any(s["ok"] for s in result["status"].values())
+          from scripts.update_fundamentals import normalize
+          sample={"公司代號":"2330","出表日期":"1151201","年度":"115","季別":"3","基本每股盈餘（元）":"78.75","營業收入":"100","營業毛利（毛損）":"60"}
+          balance={"公司代號":"2330","出表日期":"1151201","年度":"115","季別":"3","資產總計":"100","負債總計":"30"}
+          n=normalize({"income":{"rows":[sample]},"balance":{"rows":[balance]}})
+          assert len(n)==1 and n[0]["ytd_eps"]==78.75 and n[0]["debt_pct"]==30 and n[0]["gross_margin_pct"]==60
+          assert n[0]["ttm_eps"] is None and n[0]["historical_verified"] is False
+          assert normalize({"income":{"rows":[sample,sample]}})==[]
           PY
       - run: python scripts/update_fundamentals.py
       - name: Publish disclosure status and data
