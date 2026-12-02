@@ -87,7 +87,12 @@ def refresh(old, loader=fetch):
     return {**old,"schema_version":1,"attempted_at":now,"datasets":datasets,"status":status,"normalized":normalize(datasets)}
 def main():
     old=json.loads(PATH.read_text(encoding="utf-8")) if PATH.exists() and PATH.stat().st_size else {}
-    result=refresh(old)
+    if "--normalize-only" in __import__("sys").argv:
+        result={**old,"normalized":normalize(old.get("datasets",{}))}
+        if not result["normalized"]:
+            raise ValueError("No normalized financial rows")
+    else:
+        result=refresh(old)
     PATH.parent.mkdir(exist_ok=True)
     tmp=PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(result,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
