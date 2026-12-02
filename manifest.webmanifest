@@ -2,7 +2,7 @@
   "name": "智富人生 Pro 2.0",
   "short_name": "智富人生 Pro",
   "id": "./",
-  "start_url": "./",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#08090b",
