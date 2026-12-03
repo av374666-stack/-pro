@@ -437,7 +437,7 @@ function dailyScenario(price,eps,pe,capital,short,slip=.002){if(![price,eps,pe,c
 async function showDailyAI(){
  finishDrag(false);homeEpoch++;const p=$('panel');p.classList.remove('home');p.replaceChildren();const root=document.createElement('section');root.className='daily-ai';p.append(root);
  const add=(tag,t,parent=root)=>{const e=document.createElement(tag);e.textContent=t;parent.append(e);return e};
- add('button','返回首頁').onclick=()=>navigate(-1);add('h2','AI 每日精選5檔');add('p','規則式估值情境，非AI預測或保證報酬；尚未經歷史回測。短長期分別排名，不直接比較不同期限。');
+ add('button','返回首頁').onclick=()=>navigate(-1);add('h2','每日精選｜規則模型（最多5檔）');add('p','規則式估值情境，非AI預測或保證報酬；尚未經歷史回測。短長期分別排名，不直接比較不同期限。');
  const label=add('label','可用投資現金（元）');const input=add('input','',label);input.type='number';input.min='0';input.placeholder='請輸入可用現金';const slipLabel=add('label','預估實際成交價差（每次買賣 %）');const slipInput=add('input','',slipLabel);slipInput.type='number';slipInput.min='0';slipInput.max='5';slipInput.step='0.1';slipInput.value='0.2';const refresh=add('button','重新讀取最新資料');const status=add('p','');const out=add('div','');let generation=0;
  async function draw(){const token=++generation;out.replaceChildren();status.textContent='讀取行情與財報…';try{
  const [q,f]=await Promise.all(['quotes','fundamentals'].map(async n=>{const r=await fetch('./data/'+n+'.json',{cache:'no-store'});if(!r.ok)throw Error(n+' HTTP '+r.status);return r.json()}));
