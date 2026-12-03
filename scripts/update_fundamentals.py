@@ -79,6 +79,8 @@ def normalize(datasets):
                 revenue_growth_pct=num(r.get("營業收入-去年同月增減(%)")) if date(r) else None,
                 ttm_eps=ttm(k,year,quarter,num(i.get("基本每股盈餘（元）"))),roe_pct=None,operating_cash_flow=None,profit_growth_pct=None,cash_dividend=None,industry_pe=None,
                 historical_verified=False,source_dates={"income":date(i),"balance":date(b),"revenue":date(r)},source_urls={"income":income.get("source"),"balance":balance.get("source"),"revenue":revenue.get("source")})
+            row["ttm_eps_method"] = ("annual_report" if quarter=="4" else "cumulative_period_bridge") if row["ttm_eps"] is not None else None
+            row["publication_date_verified"] = False
             result.append(row)
     return result
 
