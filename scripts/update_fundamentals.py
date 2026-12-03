@@ -42,6 +42,24 @@ def normalize(datasets):
         income=datasets.get(prefix+"income",{})
         balance=datasets.get(prefix+"balance",{})
         revenue=datasets.get(prefix+"revenue",{})
+        # Historical cumulative EPS: current YTD + prior full year - prior YTD.
+        # Conflicting historical observations are excluded, not silently resolved.
+        eps_history={}
+        for snapshot in [*income.get("history",[]),income]:
+            for record in snapshot.get("rows",[]):
+                y,q=period(record)
+                v=num(record.get("基本每股盈餘（元）"))
+                if code(record) and y.isdigit() and q in ("1","2","3","4") and date(record) and v is not None:
+                    eps_history.setdefault((code(record),int(y),q),set()).add(v)
+        def historical_eps(k,y,q):
+            values=eps_history.get((k,y,q),set())
+            return next(iter(values)) if len(values)==1 else None
+        def ttm(k,y,q,current):
+            if current is None or not y.isdigit() or q not in ("1","2","3","4"): return None
+            if q=="4": return current
+            annual=historical_eps(k,int(y)-1,"4")
+            prior=historical_eps(k,int(y)-1,q)
+            return current+annual-prior if annual is not None and prior is not None else None
         bmap=unique(balance.get("rows",[]))
         rmap=unique(revenue.get("rows",[]))
         for k,i in unique(income.get("rows",[])).items():
@@ -59,7 +77,7 @@ def normalize(datasets):
                 gross_margin_pct=100*gross/sales if sales and sales>0 and gross is not None else None,
                 book_value_per_share=num(b.get("每股參考淨值")),monthly_revenue=num(r.get("營業收入-當月營收")) if date(r) else None,
                 revenue_growth_pct=num(r.get("營業收入-去年同月增減(%)")) if date(r) else None,
-                ttm_eps=None,roe_pct=None,operating_cash_flow=None,profit_growth_pct=None,cash_dividend=None,industry_pe=None,
+                ttm_eps=ttm(k,year,quarter,num(i.get("基本每股盈餘（元）"))),roe_pct=None,operating_cash_flow=None,profit_growth_pct=None,cash_dividend=None,industry_pe=None,
                 historical_verified=False,source_dates={"income":date(i),"balance":date(b),"revenue":date(r)},source_urls={"income":income.get("source"),"balance":balance.get("source"),"revenue":revenue.get("source")})
             result.append(row)
     return result
