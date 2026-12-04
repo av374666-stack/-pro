@@ -26,6 +26,14 @@ jobs:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
           BACKTEST_CODES: '2330,0050,0056,00878'
         run: python scripts/archive_finmind.py
+      - name: Preserve raw downloads as independent artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: finmind-raw-unverified-${{ github.run_id }}
+          path: data/backtest/backup/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Preserve successful raw downloads
         run: |
           if [ ! -d data/backtest/backup ]; then exit 0; fi
@@ -34,8 +42,15 @@ jobs:
           git add data/backtest/backup
           git diff --cached --quiet && exit 0
           git commit -m 'Archive unverified FinMind pilot datasets'
-          git pull --rebase
-          git push
+          for attempt in 1 2 3 4 5; do
+            if git pull --rebase && git push; then exit 0; fi
+            if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then
+              git rebase --abort
+            fi
+            sleep $((attempt * 5))
+          done
+          echo "Raw artifact retained separately; publication failed."
+          exit 1
       - name: Report incomplete download
-        if: steps.download.outcome == 'failure'
+        if: always() && steps.download.outcome == 'failure'
         run: exit 1
