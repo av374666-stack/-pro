@@ -10,6 +10,8 @@ def forecast(prices, horizon, lookback=20, min_train=40):
         raise ValueError("Unsupported horizon or training window")
     if any(isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p) or p <= 0 for p in prices):
         raise ValueError("Invalid price series")
+    if len(prices) <= lookback:
+        return {"status":"insufficient_out_of_sample_data","horizon":horizon,"validation_count":0}
     logs = [math.log(p) for p in prices]
     def feature(t):
         return logs[t] - logs[t-lookback]
@@ -38,15 +40,25 @@ def forecast(prices, horizon, lookback=20, min_train=40):
     if mae >= baseline_mae:
         return {"status":"baseline_not_beaten","horizon":horizon,"validation_count":len(errors),"mae":mae,"baseline_mae":baseline_mae}
     pred,_ = fit([(x,y) for _,x,y in samples],feature(len(logs)-1))
+    # Measure interval coverage using only residuals available before each forecast.
+    covered = []
+    for i in range(20, len(errors)):
+        prior = sorted(errors[:i])
+        low = prior[int(.1*(len(prior)-1))]
+        high = prior[math.ceil(.9*(len(prior)-1))]
+        covered.append(low <= errors[i] <= high)
+    coverage = statistics.mean(covered) if covered else None
     residuals=sorted(errors)
     lo=residuals[int(.1*(len(residuals)-1))]
     hi=residuals[math.ceil(.9*(len(residuals)-1))]
     return {"status":"experimental","horizon":horizon,"validation_count":len(errors),
             "return_estimate":math.expm1(pred),"lower":math.expm1(pred+lo),
             "upper":math.expm1(pred+hi),"mae":mae,"baseline_mae":baseline_mae,
+            "interval_validation_count":len(covered),"interval_empirical_coverage":coverage,
             "method":"regularized momentum regression; empirical residual interval, not guaranteed coverage"}
 
 if __name__ == "__main__":
+    assert forecast([],20)["validation_count"]==0
     assert forecast([100.0]*100,20)["status"]=="insufficient_out_of_sample_data"
     assert forecast([100.0]*2000,5)["status"]=="baseline_not_beaten"
     try:
