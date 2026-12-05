@@ -1,0 +1,18 @@
+name: Navigation tests
+on:
+  push:
+    paths:
+      - 'scripts/navigation_engine.py'
+      - 'scripts/forward_model.py'
+      - '.github/workflows/navigation-tests.yml'
+  workflow_dispatch:
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/forward_model.py
+      - run: python scripts/navigation_engine.py
