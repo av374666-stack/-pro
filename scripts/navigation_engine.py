@@ -40,6 +40,32 @@ def navigate(rows, today, horizon, previous=()):
             "added":sorted(current-old),"removed":sorted(old-current),
             "requires_user_confirmation":True,"automatic_orders":False}
 
+def navigate_portfolio(rows, today, previous=()):
+    """Joint experimental allocation; compare only within each horizon."""
+    groups=[navigate(rows=[r for r in rows if r.get("horizon")==h], today=today, horizon=h) for h in (5,20,126,252)]
+    picks=[]
+    used=set()
+    cash=0.0
+    risk=0.0
+    for rank in range(5):
+        for group in groups:
+            if rank>=len(group["picks"]) or len(picks)>=5:
+                continue
+            p=group["picks"][rank]
+            if p["code"] in used:
+                continue
+            fraction=min(p["max_cash_fraction"], .75-cash, (.05-risk)/p["downside_scenario"])
+            if fraction<=1e-9:
+                continue
+            picks.append(dict(p,horizon=group["horizon"],max_cash_fraction=fraction))
+            used.add(p["code"])
+            cash+=fraction
+            risk+=fraction*p["downside_scenario"]
+    return {"status":"review" if picks else "observe","picks":picks,
+            "cash_fraction":cash,"scenario_risk_fraction":risk,
+            "added":sorted(used-set(previous)),"removed":sorted(set(previous)-used),
+            "requires_user_confirmation":True,"automatic_orders":False}
+
 if __name__=="__main__":
     base=dict(code="2330",verified=True,status="experimental",horizon=20,as_of="2026-12-04",sources=["fixture"],return_estimate=.12,lower=-.04,upper=.20,cost=.005)
     assert navigate([base],"2026-12-05",20)["status"]=="review"
@@ -48,4 +74,11 @@ if __name__=="__main__":
     assert navigate([dict(base,verified=False)],"2026-12-05",20)["picks"]==[]
     assert navigate([dict(base,lower=-.5)],"2026-12-05",20)["picks"]==[]
     assert len(navigate([dict(base,code=str(i)) for i in range(8)],"2026-12-05",20)["picks"])==5
+    joint=navigate_portfolio([dict(base,code=str(i),horizon=h) for i in range(8) for h in (5,20,126,252)],"2026-12-05")
+    assert len(joint["picks"])==5
+    assert len({p["code"] for p in joint["picks"]})==5
+    assert joint["cash_fraction"]<=.75+1e-9
+    assert joint["scenario_risk_fraction"]<=.05+1e-9
+    assert not joint["automatic_orders"]
+    assert navigate_portfolio([],"2026-12-05")["status"]=="observe"
     print("Navigation smoke tests passed")
