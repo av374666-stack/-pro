@@ -6,6 +6,7 @@ import pathlib
 import urllib.parse
 import urllib.request
 import re
+import time
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]/"data"/"backtest"/"backup"
 DATASETS=("TaiwanStockPrice","TaiwanStockDividend","TaiwanStockFinancialStatements","TaiwanStockBalanceSheet","TaiwanStockCashFlowsStatement")
@@ -32,11 +33,30 @@ def main():
     end=dt.date.today()
     start=end-dt.timedelta(days=3660)
     failures=0
+    # Explicit pilot classification; do not infer all ETF codes from a prefix.
+    etfs={"0050","0056","00878"}
+    report=[]
     for code in codes:
+        code=code.strip()
         for dataset in DATASETS:
-            try: print(code,dataset,archive(dataset,code.strip(),str(start),str(end)),flush=True)
-            except Exception as exc:
-                failures+=1
-                print(code,dataset,"UNVERIFIED",type(exc).__name__,flush=True)
+            if code in etfs and dataset not in DATASETS[:2]:
+                report.append(dict(code=code,dataset=dataset,status="not_applicable",verified=False))
+                print(code,dataset,"NOT_APPLICABLE_ETF",flush=True)
+                continue
+            for attempt in range(3):
+                try:
+                    count=archive(dataset,code,str(start),str(end))
+                    report.append(dict(code=code,dataset=dataset,status="raw_downloaded",rows=count,verified=False))
+                    print(code,dataset,count,flush=True)
+                    break
+                except Exception as exc:
+                    if attempt<2:
+                        time.sleep(2**attempt)
+                        continue
+                    failures+=1
+                    report.append(dict(code=code,dataset=dataset,status="failed",error=type(exc).__name__,verified=False))
+                    print(code,dataset,"UNVERIFIED",type(exc).__name__,flush=True)
+    ROOT.mkdir(parents=True,exist_ok=True)
+    (ROOT/"pilot-status.json").write_text(json.dumps(dict(start=str(start),end=str(end),verified=False,datasets=report),ensure_ascii=False,indent=2),encoding="utf-8")
     if failures: raise SystemExit(1)
 if __name__=="__main__": main()
