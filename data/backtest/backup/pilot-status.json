@@ -1,0 +1,138 @@
+{
+  "start": "2016-11-27",
+  "end": "2026-12-05",
+  "verified": false,
+  "datasets": [
+    {
+      "code": "2330",
+      "dataset": "TaiwanStockPrice",
+      "status": "raw_downloaded",
+      "rows": 2442,
+      "verified": false
+    },
+    {
+      "code": "2330",
+      "dataset": "TaiwanStockDividend",
+      "status": "raw_downloaded",
+      "rows": 32,
+      "verified": false
+    },
+    {
+      "code": "2330",
+      "dataset": "TaiwanStockFinancialStatements",
+      "status": "raw_downloaded",
+      "rows": 768,
+      "verified": false
+    },
+    {
+      "code": "2330",
+      "dataset": "TaiwanStockBalanceSheet",
+      "status": "raw_downloaded",
+      "rows": 4161,
+      "verified": false
+    },
+    {
+      "code": "2330",
+      "dataset": "TaiwanStockCashFlowsStatement",
+      "status": "raw_downloaded",
+      "rows": 1204,
+      "verified": false
+    },
+    {
+      "code": "0050",
+      "dataset": "TaiwanStockPrice",
+      "status": "raw_downloaded",
+      "rows": 2437,
+      "verified": false
+    },
+    {
+      "code": "0050",
+      "dataset": "TaiwanStockDividend",
+      "status": "raw_downloaded",
+      "rows": 20,
+      "verified": false
+    },
+    {
+      "code": "0050",
+      "dataset": "TaiwanStockFinancialStatements",
+      "status": "not_applicable",
+      "verified": false
+    },
+    {
+      "code": "0050",
+      "dataset": "TaiwanStockBalanceSheet",
+      "status": "not_applicable",
+      "verified": false
+    },
+    {
+      "code": "0050",
+      "dataset": "TaiwanStockCashFlowsStatement",
+      "status": "not_applicable",
+      "verified": false
+    },
+    {
+      "code": "0056",
+      "dataset": "TaiwanStockPrice",
+      "status": "raw_downloaded",
+      "rows": 2442,
+      "verified": false
+    },
+    {
+      "code": "0056",
+      "dataset": "TaiwanStockDividend",
+      "status": "raw_downloaded",
+      "rows": 20,
+      "verified": false
+    },
+    {
+      "code": "0056",
+      "dataset": "TaiwanStockFinancialStatements",
+      "status": "not_applicable",
+      "verified": false
+    },
+    {
+      "code": "0056",
+      "dataset": "TaiwanStockBalanceSheet",
+      "status": "not_applicable",
+      "verified": false
+    },
+    {
+      "code": "0056",
+      "dataset": "TaiwanStockCashFlowsStatement",
+      "status": "not_applicable",
+      "verified": false
+    },
+    {
+      "code": "00878",
+      "dataset": "TaiwanStockPrice",
+      "status": "raw_downloaded",
+      "rows": 1553,
+      "verified": false
+    },
+    {
+      "code": "00878",
+      "dataset": "TaiwanStockDividend",
+      "status": "raw_downloaded",
+      "rows": 25,
+      "verified": false
+    },
+    {
+      "code": "00878",
+      "dataset": "TaiwanStockFinancialStatements",
+      "status": "not_applicable",
+      "verified": false
+    },
+    {
+      "code": "00878",
+      "dataset": "TaiwanStockBalanceSheet",
+      "status": "not_applicable",
+      "verified": false
+    },
+    {
+      "code": "00878",
+      "dataset": "TaiwanStockCashFlowsStatement",
+      "status": "not_applicable",
+      "verified": false
+    }
+  ]
+}
