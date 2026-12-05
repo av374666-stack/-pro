@@ -85,12 +85,12 @@ def forecast_navigation(series, today, previous=()):
                 if not 0<=(date.fromisoformat(today)-date.fromisoformat(item["as_of"])).days<=4:
                     raise ValueError("stale or future history")
                 result=forecast(item["prices"],horizon)
-                diagnostics.append({"code":code,"horizon":horizon,"status":result["status"]})
+                diagnostics.append(dict(result,code=code,as_of=item["as_of"],sources=list(sources)))
                 if result["status"]=="experimental":
                     rows.append(dict(result,code=code,verified=True,as_of=item["as_of"],sources=sources,cost=item["cost"]))
             except (KeyError,TypeError,ValueError,OverflowError) as exc:
                 diagnostics.append({"code":code,"horizon":horizon,"status":"rejected","reason":str(exc)})
-    return dict(navigate_portfolio(rows,today,previous),diagnostics=diagnostics,model_type="experimental_statistical",generative_ai=False)
+    return dict(navigate_portfolio(rows,today,previous),diagnostics=diagnostics,as_of=today,model_version="momentum-regression-v1",model_type="experimental_statistical",generative_ai=False)
 
 if __name__=="__main__":
     base=dict(code="2330",verified=True,status="experimental",horizon=20,as_of="2026-12-04",sources=["fixture"],return_estimate=.12,lower=-.04,upper=.20,cost=.005)
@@ -113,4 +113,8 @@ if __name__=="__main__":
     fixture=dict(code="2330",verified=True,point_in_time=True,total_return=True,sources=["https://example.invalid/fixture"],as_of="2026-12-04",prices=[100.0]*100,cost=.005)
     assert not forecast_navigation([fixture],"2026-12-05")["picks"]
     assert all(d["status"]=="insufficient_out_of_sample_data" for d in forecast_navigation([fixture],"2026-12-05")["diagnostics"])
+    report=forecast_navigation([fixture],"2026-12-05")
+    assert report["as_of"]=="2026-12-05" and report["generative_ai"] is False
+    assert all(d["sources"]==fixture["sources"] and "validation_count" in d for d in report["diagnostics"])
+    assert not forecast_navigation([dict(fixture,as_of="2026-12-06")],"2026-12-05")["picks"]
     print("Navigation smoke tests passed")
