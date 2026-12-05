@@ -1,0 +1,65 @@
+{
+  "mode": "shadow_baseline",
+  "observations": [
+    {
+      "code": "7767",
+      "market": "TPEx",
+      "signal_date": "2026-12-04",
+      "recorded_at": "2026-12-05T07:55:36.954747+00:00",
+      "reference_close": 74.8,
+      "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09999999999999987,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "3207",
+      "market": "TPEx",
+      "signal_date": "2026-12-04",
+      "recorded_at": "2026-12-05T07:55:36.954770+00:00",
+      "reference_close": 31.95,
+      "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09982788296041312,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "1799",
+      "market": "TPEx",
+      "signal_date": "2026-12-04",
+      "recorded_at": "2026-12-05T07:55:36.954774+00:00",
+      "reference_close": 23.15,
+      "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09976247030878849,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "3581",
+      "market": "TPEx",
+      "signal_date": "2026-12-04",
+      "recorded_at": "2026-12-05T07:55:36.954776+00:00",
+      "reference_close": 82.7,
+      "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.0997340425531914,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "4174",
+      "market": "TPEx",
+      "signal_date": "2026-12-04",
+      "recorded_at": "2026-12-05T07:55:36.954778+00:00",
+      "reference_close": 78.3,
+      "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09971910112359539,
+      "status": "shadow_only_no_execution"
+    }
+  ]
+}
