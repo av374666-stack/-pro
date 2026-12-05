@@ -66,6 +66,32 @@ def navigate_portfolio(rows, today, previous=()):
             "added":sorted(used-set(previous)),"removed":sorted(set(previous)-used),
             "requires_user_confirmation":True,"automatic_orders":False}
 
+def forecast_navigation(series, today, previous=()):
+    """Bridge verified total-return inputs to experimental navigation.
+    No synthetic data or generated text is accepted as market evidence.
+    """
+    from forward_model import forecast
+    rows=[]
+    diagnostics=[]
+    for item in series:
+        code=str(item.get("code",""))
+        for horizon in (5,20,126,252):
+            try:
+                if not code or item.get("verified") is not True or item.get("point_in_time") is not True or item.get("total_return") is not True:
+                    raise ValueError("unverified total-return history")
+                sources=item["sources"]
+                if not isinstance(sources,list) or not sources or not all(isinstance(s,str) and s.startswith("https://") for s in sources):
+                    raise ValueError("missing source URLs")
+                if not 0<=(date.fromisoformat(today)-date.fromisoformat(item["as_of"])).days<=4:
+                    raise ValueError("stale or future history")
+                result=forecast(item["prices"],horizon)
+                diagnostics.append({"code":code,"horizon":horizon,"status":result["status"]})
+                if result["status"]=="experimental":
+                    rows.append(dict(result,code=code,verified=True,as_of=item["as_of"],sources=sources,cost=item["cost"]))
+            except (KeyError,TypeError,ValueError,OverflowError) as exc:
+                diagnostics.append({"code":code,"horizon":horizon,"status":"rejected","reason":str(exc)})
+    return dict(navigate_portfolio(rows,today,previous),diagnostics=diagnostics,model_type="experimental_statistical",generative_ai=False)
+
 if __name__=="__main__":
     base=dict(code="2330",verified=True,status="experimental",horizon=20,as_of="2026-12-04",sources=["fixture"],return_estimate=.12,lower=-.04,upper=.20,cost=.005)
     assert navigate([base],"2026-12-05",20)["status"]=="review"
@@ -81,4 +107,10 @@ if __name__=="__main__":
     assert joint["scenario_risk_fraction"]<=.05+1e-9
     assert not joint["automatic_orders"]
     assert navigate_portfolio([],"2026-12-05")["status"]=="observe"
+    assert forecast_navigation([],"2026-12-05")["status"]=="observe"
+    rejected=forecast_navigation([{"code":"2330","verified":False}],"2026-12-05")
+    assert len(rejected["diagnostics"])==4 and not rejected["picks"]
+    fixture=dict(code="2330",verified=True,point_in_time=True,total_return=True,sources=["https://example.invalid/fixture"],as_of="2026-12-04",prices=[100.0]*100,cost=.005)
+    assert not forecast_navigation([fixture],"2026-12-05")["picks"]
+    assert all(d["status"]=="insufficient_out_of_sample_data" for d in forecast_navigation([fixture],"2026-12-05")["diagnostics"])
     print("Navigation smoke tests passed")
