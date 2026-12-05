@@ -11311,31 +11311,8 @@
       ]
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily": {
-      "ok": true,
-      "records": 1,
-      "keys": [
-        "Date",
-        "SecuritiesCompanyCode",
-        "CompanyName",
-        "ClosePriceBeforeExRightsDiviend",
-        "ExRightsDiviendQuote",
-        "StockDividend",
-        "CashDividend",
-        "StockDividendPlusCashDividend",
-        "ExRightsDiviend",
-        "LimitUp",
-        "LimitDown",
-        "OpeningReferencePrice",
-        "DividendDeductedQuote",
-        "CashDivdend",
-        "StockDivdendThousandShares",
-        "CashCapitalIncreaseShares",
-        "SubscriptionPricePerShare",
-        "AllocatedForPublicUnderwriting",
-        "SubscribedByEmployees",
-        "SubscribedByExistingShareholders",
-        "SubscribedProRataThousandShares"
-      ]
+      "ok": false,
+      "error": "no recognized records; keys=['Date', 'SecuritiesCompanyCode', 'CompanyName', 'ClosePriceBeforeExRightsDiviend', 'ExRightsDiviendQuote', 'StockDividend', 'CashDividend', 'StockDividendPlusCashDividend', 'ExRightsDiviend', 'LimitUp', 'LimitDown', 'OpeningReferencePrice', 'DividendDeductedQuote', 'CashDivdend', 'StockDivdendThousandShares', 'CashCapitalIncreaseShares', 'SubscriptionPricePerShare', 'AllocatedForPublicUnderwriting', 'SubscribedByEmployees', 'SubscribedByExistingShareholders', 'SubscribedProRataThousandShares']"
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost": {
       "ok": true,
@@ -11382,5 +11359,5 @@
       "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-04T11:14:56.324247+00:00"
+  "updated": "2026-12-05T11:09:22.629532+00:00"
 }
