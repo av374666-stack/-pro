@@ -3,6 +3,7 @@ No orders, network access or modification of holdings.
 """
 import math
 from datetime import date
+import re
 from urllib.parse import urlsplit
 
 # URL structure and provider allowlist are necessary, not proof of evidence.
@@ -26,6 +27,10 @@ def valid_sources(sources):
     return True
 
 
+def valid_code(code):
+    return isinstance(code, str) and re.fullmatch(r"[0-9]{4,6}[A-Z]?", code) is not None
+
+
 def navigate(rows, today, horizon, previous=()):
     today=date.fromisoformat(today)
     if horizon not in (5,20,126,252):
@@ -38,7 +43,7 @@ def navigate(rows, today, horizon, previous=()):
     for r in rows:
         try:
             code=str(r["code"])
-            if not code or counts[code]!=1 or r["verified"] is not True or r["status"]!="experimental" or r["horizon"]!=horizon:
+            if not valid_code(code) or counts[code]!=1 or r["verified"] is not True or r["status"]!="experimental" or r["horizon"]!=horizon:
                 continue
             age=(today-date.fromisoformat(r["as_of"])).days
             if not 0<=age<=4 or not valid_sources(r.get("sources")):
@@ -99,7 +104,7 @@ def forecast_navigation(series, today, previous=()):
         code=str(item.get("code",""))
         for horizon in (5,20,126,252):
             try:
-                if not code or item.get("verified") is not True or item.get("point_in_time") is not True or item.get("total_return") is not True:
+                if not valid_code(code) or item.get("verified") is not True or item.get("point_in_time") is not True or item.get("total_return") is not True:
                     raise ValueError("unverified total-return history")
                 sources=item["sources"]
                 if not valid_sources(sources):
@@ -121,8 +126,8 @@ if __name__=="__main__":
     assert navigate([base],"2026-12-10",20,["2330"])["removed"]==["2330"]
     assert navigate([dict(base,verified=False)],"2026-12-05",20)["picks"]==[]
     assert navigate([dict(base,lower=-.5)],"2026-12-05",20)["picks"]==[]
-    assert len(navigate([dict(base,code=str(i)) for i in range(8)],"2026-12-05",20)["picks"])==5
-    joint=navigate_portfolio([dict(base,code=str(i),horizon=h) for i in range(8) for h in (5,20,126,252)],"2026-12-05")
+    assert len(navigate([dict(base,code=str(1000+i)) for i in range(8)],"2026-12-05",20)["picks"])==5
+    joint=navigate_portfolio([dict(base,code=str(1000+i),horizon=h) for i in range(8) for h in (5,20,126,252)],"2026-12-05")
     assert len(joint["picks"])==5
     assert len({p["code"] for p in joint["picks"]})==5
     assert joint["cash_fraction"]<=.75+1e-9
@@ -142,4 +147,8 @@ if __name__=="__main__":
     for bad in ([], "https://www.twse.com.tw", ["https://"], ["https://example.invalid"], ["https://twse.com.tw.evil.test"], ["https://twse.com.tw@evil.test"], ["https://twse.com.tw:444"], ["https://twse.com.tw/ bad"]):
         assert not navigate([dict(base,sources=bad)],"2026-12-05",20)["picks"]
         assert all(d["status"]=="rejected" for d in forecast_navigation([dict(fixture,sources=bad)],"2026-12-05")["diagnostics"])
+    for bad_code in ("", "None", "2330 ", "2330/../../", "ABC", "2330\n"):
+        assert not navigate([dict(base,code=bad_code)],"2026-12-05",20)["picks"]
+        assert not forecast_navigation([dict(fixture,code=bad_code)],"2026-12-05")["picks"]
+    assert valid_code("0050") and valid_code("006201") and valid_code("00679B")
     print("Navigation smoke tests passed")
