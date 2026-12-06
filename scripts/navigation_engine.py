@@ -3,6 +3,28 @@ No orders, network access or modification of holdings.
 """
 import math
 from datetime import date
+from urllib.parse import urlsplit
+
+# URL structure and provider allowlist are necessary, not proof of evidence.
+SOURCE_DOMAINS = ('twse.com.tw', 'tpex.org.tw', 'finmindtrade.com', 'fugle.tw', 'finance.yahoo.com', 'yuantaetfs.com', 'cathaysite.com.tw')
+
+def valid_sources(sources):
+    if not isinstance(sources, list) or not sources:
+        return False
+    for source in sources:
+        if not isinstance(source, str) or any(c.isspace() or ord(c)<32 for c in source) or '\\' in source:
+            return False
+        try:
+            u=urlsplit(source)
+            host=u.hostname or ''
+            if u.scheme!='https' or u.username is not None or u.password is not None or u.port not in (None,443):
+                return False
+            if not any(host==d or host.endswith('.'+d) for d in SOURCE_DOMAINS):
+                return False
+        except ValueError:
+            return False
+    return True
+
 
 def navigate(rows, today, horizon, previous=()):
     today=date.fromisoformat(today)
@@ -19,7 +41,7 @@ def navigate(rows, today, horizon, previous=()):
             if not code or counts[code]!=1 or r["verified"] is not True or r["status"]!="experimental" or r["horizon"]!=horizon:
                 continue
             age=(today-date.fromisoformat(r["as_of"])).days
-            if not 0<=age<=4 or not r.get("sources"):
+            if not 0<=age<=4 or not valid_sources(r.get("sources")):
                 continue
             estimate,lower,upper,cost=(r[k] for k in ("return_estimate","lower","upper","cost"))
             if not all(type(v) in (int,float) and math.isfinite(v) for v in (estimate,lower,upper,cost)):
@@ -80,7 +102,7 @@ def forecast_navigation(series, today, previous=()):
                 if not code or item.get("verified") is not True or item.get("point_in_time") is not True or item.get("total_return") is not True:
                     raise ValueError("unverified total-return history")
                 sources=item["sources"]
-                if not isinstance(sources,list) or not sources or not all(isinstance(s,str) and s.startswith("https://") for s in sources):
+                if not valid_sources(sources):
                     raise ValueError("missing source URLs")
                 if not 0<=(date.fromisoformat(today)-date.fromisoformat(item["as_of"])).days<=4:
                     raise ValueError("stale or future history")
@@ -93,7 +115,7 @@ def forecast_navigation(series, today, previous=()):
     return dict(navigate_portfolio(rows,today,previous),diagnostics=diagnostics,as_of=today,model_version="momentum-regression-v1",model_type="experimental_statistical",generative_ai=False)
 
 if __name__=="__main__":
-    base=dict(code="2330",verified=True,status="experimental",horizon=20,as_of="2026-12-04",sources=["fixture"],return_estimate=.12,lower=-.04,upper=.20,cost=.005)
+    base=dict(code="2330",verified=True,status="experimental",horizon=20,as_of="2026-12-04",sources=["https://www.twse.com.tw/fixture"],return_estimate=.12,lower=-.04,upper=.20,cost=.005)
     assert navigate([base],"2026-12-05",20)["status"]=="review"
     assert navigate([base,base],"2026-12-05",20)["status"]=="observe"
     assert navigate([base],"2026-12-10",20,["2330"])["removed"]==["2330"]
@@ -110,11 +132,14 @@ if __name__=="__main__":
     assert forecast_navigation([],"2026-12-05")["status"]=="observe"
     rejected=forecast_navigation([{"code":"2330","verified":False}],"2026-12-05")
     assert len(rejected["diagnostics"])==4 and not rejected["picks"]
-    fixture=dict(code="2330",verified=True,point_in_time=True,total_return=True,sources=["https://example.invalid/fixture"],as_of="2026-12-04",prices=[100.0]*100,cost=.005)
+    fixture=dict(code="2330",verified=True,point_in_time=True,total_return=True,sources=["https://www.twse.com.tw/fixture"],as_of="2026-12-04",prices=[100.0]*100,cost=.005)
     assert not forecast_navigation([fixture],"2026-12-05")["picks"]
     assert all(d["status"]=="insufficient_out_of_sample_data" for d in forecast_navigation([fixture],"2026-12-05")["diagnostics"])
     report=forecast_navigation([fixture],"2026-12-05")
     assert report["as_of"]=="2026-12-05" and report["generative_ai"] is False
     assert all(d["sources"]==fixture["sources"] and "validation_count" in d for d in report["diagnostics"])
     assert not forecast_navigation([dict(fixture,as_of="2026-12-06")],"2026-12-05")["picks"]
+    for bad in ([], "https://www.twse.com.tw", ["https://"], ["https://example.invalid"], ["https://twse.com.tw.evil.test"], ["https://twse.com.tw@evil.test"], ["https://twse.com.tw:444"], ["https://twse.com.tw/ bad"]):
+        assert not navigate([dict(base,sources=bad)],"2026-12-05",20)["picks"]
+        assert all(d["status"]=="rejected" for d in forecast_navigation([dict(fixture,sources=bad)],"2026-12-05")["diagnostics"])
     print("Navigation smoke tests passed")
