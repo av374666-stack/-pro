@@ -1,0 +1,1 @@
+{"source": "https://api.finmindtrade.com/api/v4/data", "code": "8097", "requested_start": "2015-11-28", "requested_end": "2026-12-06", "raw_record_count": 3, "dividends": [{"date": "2023-07-18", "cash": 2.01168548}], "splits": [], "split_coverage_verified": false}
