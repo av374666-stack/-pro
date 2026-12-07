@@ -98,6 +98,10 @@ def allocate_selected(plan, selected, cash):
     if type(cash) not in (int, float) or not math.isfinite(cash) or cash < 0:
         raise ValueError("Invalid available cash")
     picks = plan["picks"]
+    if not isinstance(picks, list) or len(picks) > 5 or any(not isinstance(p, dict) or not valid_code(p.get("code")) for p in picks) or len({p["code"] for p in picks}) != len(picks):
+        raise ValueError("Invalid or duplicate portfolio picks")
+    if isinstance(selected, str):
+        raise ValueError("Selection must be a collection of codes")
     codes = set(selected)
     if not codes.issubset({p["code"] for p in picks}):
         raise ValueError("Unknown selection")
@@ -181,4 +185,11 @@ if __name__=="__main__":
     assert a["remaining_cash"] + a["budget"] == 100000
     assert allocate_selected(joint, [], 100000)["remaining_cash"] == 100000
     assert allocate_selected(joint, [joint["picks"][0]["code"]], 0)["budget"] == 0
+    for bad_plan in ({"picks": joint["picks"] * 2}, {"picks": [joint["picks"][0]] * 2}):
+        try:
+            allocate_selected(bad_plan, [], 100000)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Invalid portfolio accepted")
     print("Navigation smoke tests passed")
