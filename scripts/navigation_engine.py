@@ -113,6 +113,9 @@ def allocate_selected(plan, selected, cash, holding_values=None, portfolio_value
             raise ValueError("Invalid portfolio value")
     elif portfolio_value is not None:
         raise ValueError("Holdings required with portfolio value")
+    # Reject an empty or unvalued portfolio rather than infer concentration.
+    if holding_values is not None and portfolio_value <= 0 and cash > 0:
+        raise ValueError("Missing portfolio valuation")
     remaining = math.floor(cash * .75)
     risk_left = cash * .05
     allocations = []
@@ -133,6 +136,45 @@ def allocate_selected(plan, selected, cash, holding_values=None, portfolio_value
     spent = sum(p["budget"] for p in allocations)
     return {"allocations": allocations, "budget": spent, "remaining_cash": cash-spent,
             "automatic_orders": False, "requires_user_confirmation": True}
+
+def available_daily_cash(budget, day, executions):
+    """Read-only confirmed execution ledger; sale proceeds require settlement.
+    Budget is newly entered for day and excludes proceeds recorded here.
+    Amounts are integer TWD including fees and taxes.
+    """
+    day = date.fromisoformat(day)
+    if type(budget) is not int or budget < 0:
+        raise ValueError("Invalid daily budget")
+    seen = {}
+    for row in executions:
+        key = row["id"]
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("Missing execution ID")
+        if key in seen and seen[key] != row:
+            raise ValueError("Conflicting execution ID")
+        seen[key] = row
+    cash = budget
+    for row in seen.values():
+        if row.get("confirmed") is not True:
+            continue
+        amount = row["amount"]
+        traded = date.fromisoformat(row["trade_date"])
+        if type(amount) is not int or amount <= 0 or traded > day:
+            raise ValueError("Invalid confirmed execution")
+        if row["side"] == "buy":
+            if traded == day:
+                cash -= amount
+        elif row["side"] == "sell":
+            settled = date.fromisoformat(row["settlement_date"])
+            if settled < traded:
+                raise ValueError("Invalid settlement date")
+            if settled == day and row.get("settled") is True:
+                cash += amount
+        else:
+            raise ValueError("Invalid execution side")
+    return {"available_cash": max(0, cash), "shortfall": max(0, -cash),
+            "automatic_orders": False}
+
 
 def forecast_navigation(series, today, previous=()):
     """Bridge verified total-return inputs to experimental navigation.
@@ -218,4 +260,10 @@ if __name__=="__main__":
     assert allocate_selected(limited, [code], 100000, {code: 149000}, 1000000)["budget"] == 1000
     assert allocate_selected(limited, [code], 100000, {code: 160000}, 1000000)["budget"] == 0
     assert allocate_selected(limited, [code], 100000, {}, 1000000)["budget"] == 2000
+    buy = dict(id="b1", confirmed=True, side="buy", amount=3000, trade_date="2026-12-07")
+    sale = dict(id="s1", confirmed=True, side="sell", amount=5000, trade_date="2026-12-07", settlement_date="2026-12-09", settled=True)
+    assert available_daily_cash(10000, "2026-12-07", [buy, buy, sale])["available_cash"] == 7000
+    assert available_daily_cash(0, "2026-12-09", [buy, sale])["available_cash"] == 5000
+    assert available_daily_cash(0, "2026-12-09", [dict(sale, settled=False)])["available_cash"] == 0
+    assert available_daily_cash(1000, "2026-12-07", [buy])["shortfall"] == 2000
     print("Navigation smoke tests passed")
