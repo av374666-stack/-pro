@@ -244,6 +244,43 @@ def forecast_navigation(series, today, previous=()):
                 diagnostics.append({"code":code,"horizon":horizon,"status":"rejected","reason":str(exc)})
     return dict(navigate_portfolio(rows,today,previous),diagnostics=diagnostics,as_of=today,model_version="momentum-regression-v1",model_type="experimental_statistical",generative_ai=False)
 
+
+def plan_daily_selected(plan, selected, budget, day, executions, price_signals,
+                        holding_values, portfolio_value):
+    """Combine confirmed cash, concentration caps and experimental buy limits.
+    Signals must be independently verified, dated today and match the horizon.
+    Reservations are suggestions only; they never debit the execution ledger.
+    """
+    ledger = available_daily_cash(budget, day, executions)
+    allocation = allocate_selected(plan, selected, ledger["available_cash"],
+                                   holding_values, portfolio_value)
+    if not isinstance(price_signals, dict):
+        raise ValueError("Invalid price signals")
+    picks = {p["code"]: p for p in plan["picks"]}
+    orders = []
+    for row in allocation["allocations"]:
+        code = row["code"]
+        signal = price_signals.get(code)
+        if (not isinstance(signal, dict) or signal.get("verified") is not True
+                or signal.get("as_of") != day
+                or signal.get("horizon") != picks[code].get("horizon")
+                or not valid_sources(signal.get("sources"))):
+            continue
+        if not row["budget"]:
+            continue
+        try:
+            batches = plan_buy_batches(row["budget"], signal["price_limits"])
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+        if batches["batches"]:
+            orders.append(dict(code=code, **batches))
+    reserved = sum(row["reserved_twd"] for row in orders)
+    return dict(ledger, suggestions=orders, reserved_twd=reserved,
+                unallocated_twd=ledger["available_cash"]-reserved,
+                requires_user_confirmation=True,
+                status="review" if orders else "observe")
+
+
 if __name__=="__main__":
     base=dict(code="2330",verified=True,status="experimental",horizon=20,as_of="2026-12-04",sources=["https://www.twse.com.tw/fixture"],return_estimate=.12,lower=-.04,upper=.20,cost=.005)
     assert navigate([base],"2026-12-05",20)["status"]=="review"
@@ -314,4 +351,20 @@ if __name__=="__main__":
     assert all(b["reserved_twd"] >= b["shares"] * b["limit_price"] + 20 for b in batches["batches"])
     assert not plan_buy_batches(20, [100])["batches"]
     assert not plan_buy_batches(0, [100])["batches"]
+
+    daily_plan = {"picks": [dict(limited["picks"][0], horizon=20)]}
+    signal = dict(verified=True, as_of="2026-12-07", horizon=20,
+                  sources=["https://www.twse.com.tw/fixture"], price_limits=[100])
+    daily = plan_daily_selected(daily_plan, [code], 100000, "2026-12-07",
+                                [buy, buy, sale], {code: signal}, {}, 1000000)
+    assert daily["available_cash"] == 97000
+    assert 0 < daily["reserved_twd"] <= 1940
+    assert daily["unallocated_twd"] + daily["reserved_twd"] == 97000
+    assert not daily["automatic_orders"]
+    for bad_signal in (dict(signal, verified=False), dict(signal, as_of="2026-12-06"),
+                       dict(signal, horizon=5), dict(signal, price_limits=[0])):
+        assert plan_daily_selected(daily_plan, [code], 100000, "2026-12-07",
+                                   [], {code: bad_signal}, {}, 1000000)["status"] == "observe"
+    assert plan_daily_selected(daily_plan, [code], 1000, "2026-12-07",
+                               [buy], {code: signal}, {}, 1000000)["reserved_twd"] == 0
     print("Navigation smoke tests passed")
