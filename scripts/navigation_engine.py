@@ -176,6 +176,48 @@ def available_daily_cash(budget, day, executions):
             "automatic_orders": False}
 
 
+def plan_buy_batches(budget, price_limits):
+    """Integer-share experimental limit plan; never submits an order.
+    Each tranche reserves its own commission (0.1425%, minimum NT$20).
+    Price limits must be supplied by a verified signal, not invented here.
+    """
+    from decimal import Decimal, ROUND_CEILING
+    if type(budget) is not int or budget < 0:
+        raise ValueError("Invalid tranche budget")
+    if not isinstance(price_limits, (list, tuple)) or not 1 <= len(price_limits) <= 3:
+        raise ValueError("Expected one to three price limits")
+    prices = []
+    for p in price_limits:
+        if type(p) not in (int, float) or not math.isfinite(p) or p <= 0:
+            raise ValueError("Invalid price limit")
+        prices.append(Decimal(str(p)))
+    def cost(q, p):
+        if not q:
+            return 0
+        gross = q * p
+        fee = max(20, int((gross * Decimal("0.001425")).to_integral_value(rounding=ROUND_CEILING)))
+        return int(gross.to_integral_value(rounding=ROUND_CEILING)) + fee
+    remaining = budget
+    batches = []
+    for i, p in enumerate(prices):
+        cap = remaining // (len(prices) - i)
+        lo, hi = 0, int(Decimal(cap) // p)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if cost(mid, p) <= cap:
+                lo = mid
+            else:
+                hi = mid - 1
+        reserved = cost(lo, p)
+        remaining -= reserved
+        if lo:
+            batches.append({"shares": lo, "limit_price": float(p), "reserved_twd": reserved,
+                            "trigger": "verified_tradable_quote_at_or_below_limit"})
+    return {"batches": batches, "reserved_twd": budget - remaining,
+            "unallocated_twd": remaining, "automatic_orders": False,
+            "requires_user_confirmation": True}
+
+
 def forecast_navigation(series, today, previous=()):
     """Bridge verified total-return inputs to experimental navigation.
     No synthetic data or generated text is accepted as market evidence.
@@ -266,4 +308,10 @@ if __name__=="__main__":
     assert available_daily_cash(0, "2026-12-09", [buy, sale])["available_cash"] == 5000
     assert available_daily_cash(0, "2026-12-09", [dict(sale, settled=False)])["available_cash"] == 0
     assert available_daily_cash(1000, "2026-12-07", [buy])["shortfall"] == 2000
+    batches = plan_buy_batches(10000, [100, 95, 90])
+    assert len(batches["batches"]) == 3
+    assert batches["reserved_twd"] + batches["unallocated_twd"] == 10000
+    assert all(b["reserved_twd"] >= b["shares"] * b["limit_price"] + 20 for b in batches["batches"])
+    assert not plan_buy_batches(20, [100])["batches"]
+    assert not plan_buy_batches(0, [100])["batches"]
     print("Navigation smoke tests passed")
