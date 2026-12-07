@@ -93,6 +93,31 @@ def navigate_portfolio(rows, today, previous=()):
             "added":sorted(used-set(previous)),"removed":sorted(set(previous)-used),
             "requires_user_confirmation":True,"automatic_orders":False}
 
+def allocate_selected(plan, selected, cash):
+    """Recompute experimental cash allocations without modifying holdings or orders."""
+    if type(cash) not in (int, float) or not math.isfinite(cash) or cash < 0:
+        raise ValueError("Invalid available cash")
+    picks = plan["picks"]
+    codes = set(selected)
+    if not codes.issubset({p["code"] for p in picks}):
+        raise ValueError("Unknown selection")
+    remaining = math.floor(cash * .75)
+    risk_left = cash * .05
+    allocations = []
+    for p in picks:
+        if p["code"] not in codes:
+            continue
+        downside = p["downside_scenario"]
+        if not math.isfinite(downside) or not .01 <= downside <= .15:
+            raise ValueError("Invalid downside")
+        amount = max(0, math.floor(min(cash * .15, cash * .01 / downside, remaining, risk_left / downside)))
+        remaining -= amount
+        risk_left -= amount * downside
+        allocations.append({"code": p["code"], "budget": amount, "scenario_loss": amount * downside})
+    spent = sum(p["budget"] for p in allocations)
+    return {"allocations": allocations, "budget": spent, "remaining_cash": cash-spent,
+            "automatic_orders": False, "requires_user_confirmation": True}
+
 def forecast_navigation(series, today, previous=()):
     """Bridge verified total-return inputs to experimental navigation.
     No synthetic data or generated text is accepted as market evidence.
@@ -151,4 +176,9 @@ if __name__=="__main__":
         assert not navigate([dict(base,code=bad_code)],"2026-12-05",20)["picks"]
         assert not forecast_navigation([dict(fixture,code=bad_code)],"2026-12-05")["picks"]
     assert valid_code("0050") and valid_code("006201") and valid_code("00679B")
+    a = allocate_selected(joint, [joint["picks"][0]["code"]], 100000)
+    assert len(a["allocations"]) == 1 and a["budget"] <= 15000
+    assert a["remaining_cash"] + a["budget"] == 100000
+    assert allocate_selected(joint, [], 100000)["remaining_cash"] == 100000
+    assert allocate_selected(joint, [joint["picks"][0]["code"]], 0)["budget"] == 0
     print("Navigation smoke tests passed")
