@@ -93,7 +93,7 @@ def navigate_portfolio(rows, today, previous=()):
             "added":sorted(used-set(previous)),"removed":sorted(set(previous)-used),
             "requires_user_confirmation":True,"automatic_orders":False}
 
-def allocate_selected(plan, selected, cash):
+def allocate_selected(plan, selected, cash, holding_values=None, portfolio_value=None):
     """Recompute experimental cash allocations without modifying holdings or orders."""
     if type(cash) not in (int, float) or not math.isfinite(cash) or cash < 0:
         raise ValueError("Invalid available cash")
@@ -105,6 +105,14 @@ def allocate_selected(plan, selected, cash):
     codes = set(selected)
     if not codes.issubset({p["code"] for p in picks}):
         raise ValueError("Unknown selection")
+    # Optional existing exposure: cap post-buy single-name weight at 15%.
+    if holding_values is not None:
+        if not isinstance(holding_values, dict) or any(not valid_code(k) or type(v) not in (int, float) or not math.isfinite(v) or v < 0 for k, v in holding_values.items()):
+            raise ValueError("Invalid holdings")
+        if type(portfolio_value) not in (int, float) or not math.isfinite(portfolio_value) or portfolio_value < sum(holding_values.values()) + cash:
+            raise ValueError("Invalid portfolio value")
+    elif portfolio_value is not None:
+        raise ValueError("Holdings required with portfolio value")
     remaining = math.floor(cash * .75)
     risk_left = cash * .05
     allocations = []
@@ -117,7 +125,8 @@ def allocate_selected(plan, selected, cash):
         cap = p["max_cash_fraction"]
         if type(cap) not in (int, float) or not math.isfinite(cap) or not 0 <= cap <= .15:
             raise ValueError("Invalid plan cash cap")
-        amount = max(0, math.floor(min(cash * cap, cash * .15, cash * .01 / downside, remaining, risk_left / downside)))
+        exposure_room = cash if holding_values is None else max(0, portfolio_value * .15 - holding_values.get(p["code"], 0))
+        amount = max(0, math.floor(min(cash * cap, cash * .15, cash * .01 / downside, remaining, risk_left / downside, exposure_room)))
         remaining -= amount
         risk_left -= amount * downside
         allocations.append({"code": p["code"], "budget": amount, "scenario_loss": amount * downside})
@@ -206,4 +215,7 @@ if __name__=="__main__":
             pass
         else:
             raise AssertionError("Invalid selection accepted")
+    assert allocate_selected(limited, [code], 100000, {code: 149000}, 1000000)["budget"] == 1000
+    assert allocate_selected(limited, [code], 100000, {code: 160000}, 1000000)["budget"] == 0
+    assert allocate_selected(limited, [code], 100000, {}, 1000000)["budget"] == 2000
     print("Navigation smoke tests passed")
