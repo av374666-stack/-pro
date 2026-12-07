@@ -100,8 +100,8 @@ def allocate_selected(plan, selected, cash):
     picks = plan["picks"]
     if not isinstance(picks, list) or len(picks) > 5 or any(not isinstance(p, dict) or not valid_code(p.get("code")) for p in picks) or len({p["code"] for p in picks}) != len(picks):
         raise ValueError("Invalid or duplicate portfolio picks")
-    if isinstance(selected, str):
-        raise ValueError("Selection must be a collection of codes")
+    if not isinstance(selected, (list, tuple, set, frozenset)) or any(not valid_code(code) for code in selected):
+        raise ValueError("Selection must be a collection of valid codes")
     codes = set(selected)
     if not codes.issubset({p["code"] for p in picks}):
         raise ValueError("Unknown selection")
@@ -112,9 +112,12 @@ def allocate_selected(plan, selected, cash):
         if p["code"] not in codes:
             continue
         downside = p["downside_scenario"]
-        if not math.isfinite(downside) or not .01 <= downside <= .15:
+        if type(downside) not in (int, float) or not math.isfinite(downside) or not .01 <= downside <= .15:
             raise ValueError("Invalid downside")
-        amount = max(0, math.floor(min(cash * .15, cash * .01 / downside, remaining, risk_left / downside)))
+        cap = p["max_cash_fraction"]
+        if type(cap) not in (int, float) or not math.isfinite(cap) or not 0 <= cap <= .15:
+            raise ValueError("Invalid plan cash cap")
+        amount = max(0, math.floor(min(cash * cap, cash * .15, cash * .01 / downside, remaining, risk_left / downside)))
         remaining -= amount
         risk_left -= amount * downside
         allocations.append({"code": p["code"], "budget": amount, "scenario_loss": amount * downside})
@@ -192,4 +195,15 @@ if __name__=="__main__":
             pass
         else:
             raise AssertionError("Invalid portfolio accepted")
+    limited = {"picks": [dict(joint["picks"][0], max_cash_fraction=.02)]}
+    code = limited["picks"][0]["code"]
+    assert allocate_selected(limited, [code], 100000)["budget"] == 2000
+    assert allocate_selected(limited, [code], 30000)["budget"] == 600
+    for invalid in (None, {"2330": True}, [True], ["2330 "], [[]]):
+        try:
+            allocate_selected(limited, invalid, 100000)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Invalid selection accepted")
     print("Navigation smoke tests passed")
