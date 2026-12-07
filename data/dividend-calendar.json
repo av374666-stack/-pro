@@ -11316,7 +11316,7 @@
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost": {
       "ok": true,
-      "records": 63,
+      "records": 62,
       "keys": [
         "ExRrightsExDividendDate",
         "SecuritiesCompanyCode",
@@ -11359,5 +11359,5 @@
       "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-06T11:05:34.098980+00:00"
+  "updated": "2026-12-07T11:22:04.856970+00:00"
 }
