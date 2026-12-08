@@ -2,6 +2,7 @@ name: Navigation tests
 on:
   push:
     paths:
+      - 'index.html'
       - 'scripts/navigation_engine.py'
       - 'scripts/forward_model.py'
       - '.github/workflows/navigation-tests.yml'
@@ -16,3 +17,37 @@ jobs:
           python-version: '3.12'
       - run: python scripts/forward_model.py
       - run: python scripts/navigation_engine.py
+      - name: Check mobile inline JavaScript syntax
+        run: |
+          python - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import subprocess, tempfile
+          class Scripts(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.active = False
+                  self.parts = []
+                  self.scripts = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == 'script':
+                      a = dict(attrs)
+                      self.active = not a.get('src') and a.get('type', '') in ('', 'text/javascript', 'application/javascript', 'module')
+                      self.parts = []
+              def handle_data(self, data):
+                  if self.active:
+                      self.parts.append(data)
+              def handle_endtag(self, tag):
+                  if tag == 'script' and self.active:
+                      self.scripts.append(''.join(self.parts))
+                      self.active = False
+          parser = Scripts()
+          parser.feed(Path('index.html').read_text(encoding='utf-8'))
+          assert parser.scripts, 'No inline scripts found'
+          with tempfile.TemporaryDirectory() as d:
+              for i, script in enumerate(parser.scripts):
+                  p = Path(d) / f'{i}.mjs'
+                  p.write_text(script, encoding='utf-8')
+                  subprocess.run(['node', '--check', str(p)], check=True)
+          print(f'Checked {len(parser.scripts)} inline scripts')
+          PY
