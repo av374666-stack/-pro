@@ -2,8 +2,13 @@
 (function(g){
 "use strict";
 const mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
+function eligibleObservation(x){
+ const recorded=Date.parse(x.recorded_at); if(!Number.isFinite(recorded)||!/(Z|[+-]\d{2}:\d{2})$/.test(x.recorded_at))return false;
+ const localDay=new Date(recorded+8*3600000).toISOString().slice(0,10);
+ return x.observation?.eligible_for_evaluation!==false&&x.observation?.status!=="quarantined_not_point_in_time"&&x.observation?.date>localDay&&x.observation?.date>x.signal_date;
+}
 function evaluate(rows){
- const clean=rows.filter(x=>Number.isFinite(x.feature)&&Number.isFinite(x.observation?.raw_price_return)&&typeof x.signal_date==="string"&&x.observation.date>x.signal_date);
+ const clean=rows.filter(x=>eligibleObservation(x)&&Number.isFinite(x.feature)&&Number.isFinite(x.observation?.raw_price_return)&&typeof x.signal_date==="string"&&x.observation.date>x.signal_date);
  const dates=[...new Set(clean.map(x=>x.signal_date))].sort(), results=[];
  for(const date of dates){
   const train=clean.filter(x=>x.observation.date<date);
@@ -30,9 +35,10 @@ function horizons(rows){
 }
 function selfTest(){
  const empty=evaluate([]);if(empty.eligible||empty.mae!==null)throw Error("empty guard");
- const rows=Array.from({length:40},(_,i)=>({code:String(i),feature:i/100,signal_date:"2026-01-01",observation:{date:"2026-01-02",raw_price_return:i/200}}));
- rows.push({code:"test",feature:.2,signal_date:"2026-01-03",observation:{date:"2026-01-04",raw_price_return:.1}});
+ const rows=Array.from({length:40},(_,i)=>({code:String(i),feature:i/100,signal_date:"2026-01-01",recorded_at:"2026-01-01T08:00:00+08:00",observation:{date:"2026-01-02",raw_price_return:i/200}}));
+ rows.push({code:"test",feature:.2,signal_date:"2026-01-03",recorded_at:"2026-01-03T08:00:00+08:00",observation:{date:"2026-01-04",raw_price_return:.1}});
  const r=evaluate(rows);if(r.validationSamples!==1||r.mae>1e-10||r.eligible)throw Error("walk-forward guard");
+ if(evaluate([{...rows[0],recorded_at:'2026-01-02T10:00:00+08:00'}]).trainingSamples!==0)throw Error('late signal guard');
  return true;
 }
 g.ZhifuShadowCore={evaluate,horizons,selfTest};
