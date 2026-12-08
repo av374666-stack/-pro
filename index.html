@@ -546,3 +546,43 @@ body{padding-bottom:calc(32px + 72px * max(1,var(--font-scale,1)) + env(safe-are
 #hold .portfolio-scroll table{width:max-content;min-width:100%}
 #hold .portfolio-scroll td:not(:first-child){white-space:nowrap}
 </style>
+
+<script>
+(function(){
+'use strict';
+const report=document.createElement('details');
+report.id='mobile-self-check';
+report.style.cssText='margin:8px 0;padding:10px;border:1px solid #746344;border-radius:10px;color:#e5c47b';
+const summary=document.createElement('summary');summary.textContent='手機自主驗收';
+const output=document.createElement('div');output.setAttribute('aria-live','polite');
+const button=document.createElement('button');button.textContent='一鍵重新驗收';
+report.append(summary,output,button);
+const panel=document.getElementById('panel');if(!panel)return;panel.before(report);
+let busy=false;
+async function run(){
+ if(busy)return;busy=true;button.disabled=true;output.textContent='驗收中…';
+ const rows=[];const add=(name,state,detail='')=>rows.push({name,state,detail});
+ const read=async path=>{const c=new AbortController();const timer=setTimeout(()=>c.abort(),12000);try{const r=await fetch(new URL(path,location.href),{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}};
+ try{
+ const version=await read('release-version.json');
+ const r=await fetch(new URL('index.html?audit='+encodeURIComponent(version.sha),location.href),{cache:'no-store'});
+ if(!r.ok)throw Error('HTTP '+r.status);
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await r.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
+ add('線上版本完整性',hash===version.index_sha256?'通過':'異常',String(version.sha).slice(0,12));
+ const embedded=document.querySelector('meta[name="release-sha"]')?.content;
+ add('目前手機頁面版本',embedded?embedded===version.sha?'通過':'需更新':'未驗證',embedded||'目前頁面沒有內嵌版本');
+ }catch(e){add('版本核對','未驗證',e.message)}
+ try{for(const key of ['zhifuHoldings','zhifuClosed']){const raw=localStorage.getItem(key);if(raw!==null)JSON.parse(raw)}add('持股與成交資料可讀','通過','未寫入資料')}catch(e){add('持股與成交資料可讀','異常',e.message)}
+ add('首頁導航結構',document.querySelectorAll('#nav button').length>0?'通過':'異常');
+ add('手機畫面寬度',document.documentElement.scrollWidth<=innerWidth+2?'通過':'需檢查');
+ const functions=[['行情',typeof loadQuotes],['持股',typeof portfolioDashboard],['買賣紀錄',typeof recordHoldingForm],['ETF',typeof showInvestmentList],['智慧選股',typeof showSmartScores],['每日精選',typeof showDailyAI],['資產配置',typeof pro3Allocation],['策略回測',typeof loadVerifiedBacktest],['河流圖',typeof openYieldRiver],['返回鍵',typeof appBack]];
+ for(const [name,type] of functions)add(name+'程式入口',type==='function'?'存在':'異常','尚未操作驗證');
+ await Promise.all(['quotes','fundamentals','dividend-calendar','etf-annual','indices','paper-shadow'].map(async name=>{try{const data=await read('data/'+name+'.json');const empty=data==null||(Array.isArray(data)&&!data.length)||(Array.isArray(data?.rows)&&!data.rows.length);add(name+'資料',empty?'資料不足':'可讀','不代表數值正確')}catch(e){add(name+'資料','異常',e.message)}}));
+ output.replaceChildren();for(const row of rows){const p=document.createElement('p');p.style.margin='6px 0';p.textContent=row.name+'：'+row.state+(row.detail?'｜'+row.detail:'');output.append(p)}
+ const note=document.createElement('p');note.textContent='唯讀檢查；實際買賣、頁面互動及模型績效仍需獨立驗收。';output.append(note);
+ const copy=document.createElement('button');copy.textContent='複製驗收結果';copy.onclick=async()=>{try{await navigator.clipboard.writeText(rows.map(x=>x.name+'：'+x.state+' '+x.detail).join('\n'));copy.textContent='已複製'}catch{copy.textContent='無法複製，請截圖'}};output.append(copy);
+ busy=false;button.disabled=false;
+}
+button.onclick=run;window.addEventListener('load',run,{once:true});if(document.readyState==='complete')run();
+})();
+</script>
