@@ -27,11 +27,17 @@ def run(snapshot, ledger, today):
     for item in ledger:
         q=quotes.get((item["market"],item["code"]))
         if q and "observation" not in item and q[0]["date"]>item["signal_date"]:
+            # A historical quote must not validate a signal recorded after that session.
+            try:
+                recorded = dt.datetime.fromisoformat(item["recorded_at"])
+                if recorded.tzinfo is None: continue
+                if dt.date.fromisoformat(q[0]["date"]) <= recorded.astimezone(dt.timezone(dt.timedelta(hours=8))).date(): continue
+            except (KeyError, ValueError, TypeError): continue
             item["observation"]={"date":q[0]["date"],"close":q[1],"raw_price_return":q[1]/item["reference_close"]-1,"source":q[0]["source"],"status":"unadjusted_observation_not_trade_pnl"}
     existing={x["signal_date"] for x in ledger}
     if quotes:
         latest=max(q[0]["date"] for q in quotes.values())
-        if latest not in existing:
+        if latest == today.isoformat() and latest not in existing:
             ranked=sorted((q for q in quotes.values() if q[0]["date"]==latest and 0<q[2]<=.10),key=lambda q:(-q[2],q[0]["code"]))[:5]
             for r,p,m in ranked:
                 ledger.append(dict(code=r["code"],market=r["market"],signal_date=latest,recorded_at=dt.datetime.now(dt.timezone.utc).isoformat(),reference_close=p,source=r["source"],model="momentum_baseline_v1",direction="up",feature=m,status="shadow_only_no_execution"))
