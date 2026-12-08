@@ -571,6 +571,17 @@ async function run(){
  add('線上版本完整性',hash===version.index_sha256?'通過':'異常',String(version.sha).slice(0,12));
  const embedded=document.querySelector('meta[name="release-sha"]')?.content;
  add('目前手機頁面版本',embedded?embedded===version.sha?'通過':'需更新':'未驗證',embedded||'目前頁面沒有內嵌版本');
+ if(embedded!==version.sha && hash===version.index_sha256 && /^[a-f0-9]{40}$/.test(version.sha)){
+   const target=new URL('index.html',location.href);
+   target.searchParams.set('release',version.sha);
+   const attempted=new URL(location.href).searchParams.get('release')===version.sha;
+   if(!attempted && !document.querySelector('input:focus,textarea:focus,select:focus')){
+     add('快取安全更新','準備重新載入','保留本機持股及成交資料');
+     const notice=document.createElement('p');notice.textContent='已核對新版，正在安全更新…';output.replaceChildren(notice);
+     location.replace(target.href);return;
+   }
+   add('快取安全更新','需檢查','已避免重複重新載入或中斷輸入');
+ }
  }catch(e){add('版本核對','未驗證',e.message)}
  try{for(const key of ['zhifuHoldings','zhifuClosed']){const raw=localStorage.getItem(key);if(raw!==null)JSON.parse(raw)}add('持股與成交資料可讀','通過','未寫入資料')}catch(e){add('持股與成交資料可讀','異常',e.message)}
  add('首頁導航結構',document.querySelectorAll('#nav button').length>0?'通過':'異常');
