@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python scripts/intraday_quotes.py
       - run: python scripts/forward_model.py
       - run: python scripts/navigation_engine.py
       - name: Check mobile inline JavaScript syntax
