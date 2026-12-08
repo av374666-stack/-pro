@@ -7,6 +7,7 @@ on:
     paths:
       - scripts/update_etf_annual.py
       - scripts/archive_etf_official.py
+      - scripts/reconcile_etf_evidence.py
       - data/etf-annual-verified-input.json
       - .github/workflows/etf-annual.yml
 permissions:
@@ -35,12 +36,14 @@ jobs:
         id: evidence
         continue-on-error: true
         run: python scripts/archive_etf_official.py
+      - name: Reconcile closing-price candidates
+        run: python scripts/reconcile_etf_evidence.py
       - run: python scripts/update_etf_annual.py
       - name: Publish database
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data/etf-annual.json
+          git add data/etf-annual.json data/etf-close-candidates.json
           if [ -d data/etf-evidence ]; then git add data/etf-evidence; fi
           git diff --cached --quiet && exit 0
           git commit -m 'Publish verified annual ETF yields'
