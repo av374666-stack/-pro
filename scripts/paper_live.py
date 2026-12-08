@@ -33,7 +33,11 @@ def run(snapshot, ledger, today):
                 if recorded.tzinfo is None: continue
                 if dt.date.fromisoformat(q[0]["date"]) <= recorded.astimezone(dt.timezone(dt.timedelta(hours=8))).date(): continue
             except (KeyError, ValueError, TypeError): continue
-            item["observation"]={"date":q[0]["date"],"close":q[1],"raw_price_return":q[1]/item["reference_close"]-1,"source":q[0]["source"],"status":"unadjusted_observation_not_trade_pnl"}
+            try:
+                reference = float(item["reference_close"])
+                if not math.isfinite(reference) or reference <= 0: continue
+            except (KeyError, ValueError, TypeError, OverflowError): continue
+            item["observation"]={"date":q[0]["date"],"close":q[1],"raw_price_return":q[1]/reference-1,"source":q[0]["source"],"status":"unadjusted_observation_not_trade_pnl","eligible_for_evaluation":True}
     # Preserve historical observations, but explicitly quarantine those that
     # predate the recorded signal (including legacy runs before the time guard).
     for item in ledger:
