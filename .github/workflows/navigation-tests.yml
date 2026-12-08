@@ -71,7 +71,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/site"
           git archive "$GITHUB_SHA" | tar -x -C "$RUNNER_TEMP/site"
           rm -rf "$RUNNER_TEMP/site/.github"
-          python -c 'import json,os,pathlib,hashlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"site"; (p/"release-version.json").write_text(json.dumps({"sha":os.environ["GITHUB_SHA"],"index_sha256":hashlib.sha256((p/"index.html").read_bytes()).hexdigest()}))'
+          python - <<'PY'
+          import json, os, pathlib, hashlib
+          p = pathlib.Path(os.environ["RUNNER_TEMP"])/"site"
+          sha = os.environ["GITHUB_SHA"]
+          index = p/"index.html"
+          original = index.read_bytes()
+          index.write_bytes(original.replace(b'<meta charset="utf-8">', ('<meta charset="utf-8"><meta name="release-sha" content="'+sha+'">').encode(), 1))
+          (p/"release-version.json").write_text(json.dumps({"sha":sha,"index_sha256":hashlib.sha256(index.read_bytes()).hexdigest()}))
+          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/site
@@ -85,7 +93,7 @@ jobs:
           import os, json, hashlib, time, urllib.request
           base = os.environ['PAGE_URL'].rstrip('/') + '/'
           sha = os.environ['GITHUB_SHA']
-          expected = hashlib.sha256(open('index.html','rb').read()).hexdigest()
+          expected = hashlib.sha256(open(os.path.join(os.environ['RUNNER_TEMP'],'site','index.html'),'rb').read()).hexdigest()
           for attempt in range(12):
               try:
                   def read(path):
