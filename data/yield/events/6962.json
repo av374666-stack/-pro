@@ -1,0 +1,1 @@
+{"source": "https://api.finmindtrade.com/api/v4/data", "code": "6962", "requested_start": "2015-11-30", "requested_end": "2026-12-08", "raw_record_count": 2, "dividends": [{"date": "2025-07-29", "cash": 2.0}, {"date": "2026-07-30", "cash": 1.0}], "splits": [], "split_coverage_verified": false}
