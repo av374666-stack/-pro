@@ -5,14 +5,33 @@ SOURCES={"income":"opendata/t187ap06_L_ci","balance":"opendata/t187ap07_L_ci","r
 OTC_BASE="https://www.tpex.org.tw/openapi/v1/"
 SOURCES.update({"otc_income":"mopsfin_t187ap06_O_ci","otc_balance":"mopsfin_t187ap07_O_ci","otc_revenue":"mopsfin_t187ap05_O","otc_dividend":"mopsfin_t187ap45_O"})
 PATH=pathlib.Path("data/fundamentals.json")
+def decode_response(raw, content_type):
+    """Reject HTML/error envelopes; accept JSON and explicit CSV only."""
+    import csv, io
+    if not raw.strip():
+        raise ValueError("Empty official response")
+    text = raw.decode("utf-8-sig")
+    if text.lstrip().startswith("<"):
+        raise ValueError("HTML/XML response, not verified disclosure rows")
+    if "csv" in content_type.lower():
+        rows = list(csv.DictReader(io.StringIO(text)))
+    else:
+        rows = json.loads(text)
+    if not isinstance(rows, list) or not rows or not all(isinstance(x, dict) for x in rows):
+        raise ValueError("Empty or invalid official response")
+    return rows
+
 def fetch(url):
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"ZhifuPro/2.0","Accept":"application/json"}),timeout=60) as r:
-                rows=json.load(r)
-            if not isinstance(rows,list) or not rows or not all(isinstance(x,dict) for x in rows):
-                raise ValueError("Empty or invalid official response")
-            return rows
+            with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"ZhifuPro/3.0","Accept":"application/json, text/csv"}),timeout=60) as r:
+                raw = r.read()
+                content_type = r.headers.get("Content-Type", "")
+                try:
+                    return decode_response(raw, content_type)
+                except (ValueError, UnicodeError) as exc:
+                    import hashlib
+                    raise ValueError(f"HTTP {r.status}; type={content_type}; bytes={len(raw)}; sha256={hashlib.sha256(raw).hexdigest()}; {type(exc).__name__}: {exc}") from exc
         except Exception:
             if attempt==2: raise
             time.sleep(5*(attempt+1))
