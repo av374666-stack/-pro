@@ -112,7 +112,8 @@
         "close": 7.26,
         "raw_price_return": 0.10000000000000009,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-        "status": "unadjusted_observation_not_trade_pnl"
+        "status": "quarantined_not_point_in_time",
+        "eligible_for_evaluation": false
       }
     },
     {
@@ -131,7 +132,8 @@
         "close": 41.25,
         "raw_price_return": 0.10000000000000009,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-        "status": "unadjusted_observation_not_trade_pnl"
+        "status": "quarantined_not_point_in_time",
+        "eligible_for_evaluation": false
       }
     },
     {
@@ -150,7 +152,8 @@
         "close": 82.4,
         "raw_price_return": -0.04297328687572577,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-        "status": "unadjusted_observation_not_trade_pnl"
+        "status": "quarantined_not_point_in_time",
+        "eligible_for_evaluation": false
       }
     },
     {
@@ -169,7 +172,8 @@
         "close": 82.0,
         "raw_price_return": 0.03144654088050314,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-        "status": "unadjusted_observation_not_trade_pnl"
+        "status": "quarantined_not_point_in_time",
+        "eligible_for_evaluation": false
       }
     },
     {
@@ -188,7 +192,8 @@
         "close": 43.0,
         "raw_price_return": -0.02714932126696834,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-        "status": "unadjusted_observation_not_trade_pnl"
+        "status": "quarantined_not_point_in_time",
+        "eligible_for_evaluation": false
       }
     },
     {
