@@ -60,6 +60,7 @@ jobs:
     permissions:
       contents: read
       pages: write
+      actions: read
       id-token: write
     environment:
       name: github-pages
@@ -85,6 +86,31 @@ jobs:
         with:
           path: ${{ runner.temp }}/site
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Wait for unique Pages artifact availability
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          python - <<'PY'
+          import json, os, time, urllib.request
+          url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}/artifacts?name={os.environ['ARTIFACT_NAME']}"
+          for attempt in range(8):
+              try:
+                  req = urllib.request.Request(url, headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'], 'Accept':'application/vnd.github+json'})
+                  with urllib.request.urlopen(req, timeout=15) as response:
+                      data = json.load(response)
+                  matches = [a for a in data['artifacts'] if a['name']==os.environ['ARTIFACT_NAME'] and not a['expired'] and a['size_in_bytes']>0]
+                  if len(matches)==1:
+                      print('Artifact ready:', matches[0]['id'])
+                      break
+                  print('Artifact availability attempt', attempt+1, 'matches', len(matches))
+              except Exception as exc:
+                  print('Artifact lookup failed:', type(exc).__name__)
+              if attempt<7:
+                  time.sleep(10)
+          else:
+              raise SystemExit('Unique Pages artifact unavailable after 8 attempts')
+          PY
       - uses: actions/deploy-pages@v4
         id: deployment
         with:
