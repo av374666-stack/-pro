@@ -563,9 +563,9 @@ let busy=false;
 async function run(){
  if(busy)return;busy=true;button.disabled=true;output.textContent='驗收中…';summary.textContent='系統健康｜檢查中';
  const rows=[];const add=(name,state,detail='')=>rows.push({name,state,detail});
- const read=async path=>{const c=new AbortController();const timer=setTimeout(()=>c.abort(),12000);try{const r=await fetch(new URL(path,location.href),{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}};
+ const read=async path=>{const c=new AbortController();const timer=setTimeout(()=>c.abort(),12000);try{const r=await fetch(new URL(path,location.href),{cache:'no-store',signal:c.signal});if(!r.ok)throw Error(path.split('?')[0]+' HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}};
  try{
- const version=await read('release-version.json');
+ const version=await read('release-version.json?check='+Date.now()).catch(()=>read('release-version.json'));
  const r=await fetch(new URL('index.html?audit='+encodeURIComponent(version.sha),location.href),{cache:'no-store'});
  if(!r.ok)throw Error('HTTP '+r.status);
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await r.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
