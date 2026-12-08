@@ -1,0 +1,86 @@
+{
+  "rows": [
+    {
+      "code": "0050",
+      "market": "TWSE",
+      "year": 2023,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20231201&stockNo=0050&response=json",
+      "verified": false,
+      "close_date": "2023-12-29",
+      "year_end_close": 135.45
+    },
+    {
+      "code": "0050",
+      "market": "TWSE",
+      "year": 2024,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20241201&stockNo=0050&response=json",
+      "verified": false,
+      "close_date": "2024-12-31",
+      "year_end_close": 195.75
+    },
+    {
+      "code": "0050",
+      "market": "TWSE",
+      "year": 2025,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20251201&stockNo=0050&response=json",
+      "verified": false,
+      "close_date": "2025-12-31",
+      "year_end_close": 65.6
+    },
+    {
+      "code": "0056",
+      "market": "TWSE",
+      "year": 2023,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20231201&stockNo=0056&response=json",
+      "verified": false,
+      "close_date": "2023-12-29",
+      "year_end_close": 37.4
+    },
+    {
+      "code": "0056",
+      "market": "TWSE",
+      "year": 2024,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20241201&stockNo=0056&response=json",
+      "verified": false,
+      "close_date": "2024-12-31",
+      "year_end_close": 36.68
+    },
+    {
+      "code": "0056",
+      "market": "TWSE",
+      "year": 2025,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20251201&stockNo=0056&response=json",
+      "verified": false,
+      "close_date": "2025-12-31",
+      "year_end_close": 36.73
+    },
+    {
+      "code": "00878",
+      "market": "TWSE",
+      "year": 2023,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20231201&stockNo=00878&response=json",
+      "verified": false,
+      "close_date": "2023-12-29",
+      "year_end_close": 21.8
+    },
+    {
+      "code": "00878",
+      "market": "TWSE",
+      "year": 2024,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20241201&stockNo=00878&response=json",
+      "verified": false,
+      "close_date": "2024-12-31",
+      "year_end_close": 22.18
+    },
+    {
+      "code": "00878",
+      "market": "TWSE",
+      "year": 2025,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20251201&stockNo=00878&response=json",
+      "verified": false,
+      "close_date": "2025-12-31",
+      "year_end_close": 21.71
+    }
+  ],
+  "status": "pending_trading_calendar_dividend_and_split_reconciliation"
+}
