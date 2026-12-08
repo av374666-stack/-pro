@@ -1,12 +1,13 @@
 name: Navigation tests
 on:
   push:
-    paths:
-      - 'index.html'
-      - 'scripts/navigation_engine.py'
-      - 'scripts/forward_model.py'
-      - '.github/workflows/navigation-tests.yml'
+    branches: [main]
   workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mobile-pages-release
+  cancel-in-progress: false
 jobs:
   smoke:
     runs-on: ubuntu-latest
@@ -50,4 +51,55 @@ jobs:
                   p.write_text(script, encoding='utf-8')
                   subprocess.run(['node', '--check', str(p)], check=True)
           print(f'Checked {len(parser.scripts)} inline scripts')
+          PY
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Prepare exact tested revision
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          git archive "$GITHUB_SHA" | tar -x -C "$RUNNER_TEMP/site"
+          rm -rf "$RUNNER_TEMP/site/.github"
+          python -c 'import json,os,pathlib,hashlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"site"; (p/"release-version.json").write_text(json.dumps({"sha":os.environ["GITHUB_SHA"],"index_sha256":hashlib.sha256((p/"index.html").read_bytes()).hexdigest()}))'
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+      - uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Verify public revision and homepage bytes
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          python - <<'PY'
+          import os, json, hashlib, time, urllib.request
+          base = os.environ['PAGE_URL'].rstrip('/') + '/'
+          sha = os.environ['GITHUB_SHA']
+          expected = hashlib.sha256(open('index.html','rb').read()).hexdigest()
+          for attempt in range(12):
+              try:
+                  def read(path):
+                      req = urllib.request.Request(base+path+'?release='+sha, headers={'Cache-Control':'no-cache'})
+                      with urllib.request.urlopen(req, timeout=20) as response:
+                          return response.read()
+                  version = json.loads(read('release-version.json'))
+                  actual = hashlib.sha256(read('index.html')).hexdigest()
+                  if version['sha'] == sha and version['index_sha256'] == expected == actual:
+                      print('Public release verified:', sha)
+                      break
+              except Exception as exc:
+                  print(type(exc).__name__, str(exc))
+              time.sleep(10)
+          else:
+              raise SystemExit('Public revision verification failed')
           PY
