@@ -21,6 +21,13 @@ function evaluate(rows){
  const baselineMAE=results.length?mean(results.map(x=>Math.abs(x.baseline-x.actual))):null;
  return {trainingSamples:clean.length,validationSamples:results.length,mae,baselineMAE,eligible:results.length>=100&&mae<baselineMAE,results,scope:"experimental unadjusted price return; no execution or investment recommendation"};
 }
+function horizons(rows){
+ const specs=[["short",1,5],["medium",6,28],["long",29,183]];
+ return Object.fromEntries(specs.map(([name,min,max])=>{
+ const subset=rows.filter(x=>{const days=(Date.parse(x.observation?.date)-Date.parse(x.signal_date))/86400000;return days>=min&&days<=max;});
+ return [name,{...evaluate(subset),minCalendarDays:min,maxCalendarDays:max}];
+ }));
+}
 function selfTest(){
  const empty=evaluate([]);if(empty.eligible||empty.mae!==null)throw Error("empty guard");
  const rows=Array.from({length:40},(_,i)=>({code:String(i),feature:i/100,signal_date:"2026-01-01",observation:{date:"2026-01-02",raw_price_return:i/200}}));
@@ -28,5 +35,5 @@ function selfTest(){
  const r=evaluate(rows);if(r.validationSamples!==1||r.mae>1e-10||r.eligible)throw Error("walk-forward guard");
  return true;
 }
-g.ZhifuShadowCore={evaluate,selfTest};
+g.ZhifuShadowCore={evaluate,horizons,selfTest};
 })(typeof globalThis!=="undefined"?globalThis:this);
