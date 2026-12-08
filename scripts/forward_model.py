@@ -24,7 +24,7 @@ def forecast(prices, horizon, lookback=20, min_train=40):
     # Nonoverlapping target windows; training labels mature before prediction.
     samples = [(t, feature(t), logs[t+horizon]-logs[t])
                for t in range(lookback, len(logs)-horizon, horizon)]
-    errors, baseline_errors = [], []
+    errors, baseline_errors, zero_errors, direction_hits = [], [], [], []
     for i in range(min_train, len(samples)):
         t,x,y = samples[i]
         train = [(a,b) for j,a,b in samples[:i] if j+horizon <= t]
@@ -33,12 +33,16 @@ def forecast(prices, horizon, lookback=20, min_train=40):
         pred, base = fit(train,x)
         errors.append(y-pred)
         baseline_errors.append(y-base)
+        zero_errors.append(abs(y))
+        direction_hits.append(int((pred>0 and y>0) or (pred<0 and y<0)))
     if len(errors)<20:
-        return {"status":"insufficient_out_of_sample_data","horizon":horizon,"validation_count":len(errors)}
+        return {"status":"insufficient_out_of_sample_data","horizon":horizon,"validation_count":len(errors),"required_validation_count":20,"available_training_windows":len(samples),"minimum_price_observations":lookback+(min_train+20)*horizon+1}
     mae = statistics.mean(map(abs,errors))
     baseline_mae = statistics.mean(map(abs,baseline_errors))
-    if mae >= baseline_mae:
-        return {"status":"baseline_not_beaten","horizon":horizon,"validation_count":len(errors),"mae":mae,"baseline_mae":baseline_mae}
+    zero_mae = statistics.mean(zero_errors)
+    direction_accuracy = statistics.mean(direction_hits)
+    if mae >= min(baseline_mae, zero_mae):
+        return {"status":"baseline_not_beaten","horizon":horizon,"validation_count":len(errors),"mae":mae,"baseline_mae":baseline_mae,"zero_return_baseline_mae":zero_mae,"direction_accuracy":direction_accuracy}
     pred,_ = fit([(x,y) for _,x,y in samples],feature(len(logs)-1))
     # Measure interval coverage using only residuals available before each forecast.
     covered = []
@@ -67,4 +71,9 @@ if __name__ == "__main__":
         pass
     else:
         raise AssertionError("invalid price accepted")
+    diagnostic = forecast([100.0]*100,252)
+    assert diagnostic["minimum_price_observations"] == 15141
+    assert diagnostic["required_validation_count"] == 20
+    flat = forecast([100.0]*2000,5)
+    assert flat["zero_return_baseline_mae"] == 0 and flat["status"] == "baseline_not_beaten"
     print("Forward model smoke tests passed")
