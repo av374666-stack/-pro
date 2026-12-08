@@ -34,6 +34,24 @@ def run(snapshot, ledger, today):
                 if dt.date.fromisoformat(q[0]["date"]) <= recorded.astimezone(dt.timezone(dt.timedelta(hours=8))).date(): continue
             except (KeyError, ValueError, TypeError): continue
             item["observation"]={"date":q[0]["date"],"close":q[1],"raw_price_return":q[1]/item["reference_close"]-1,"source":q[0]["source"],"status":"unadjusted_observation_not_trade_pnl"}
+    # Preserve historical observations, but explicitly quarantine those that
+    # predate the recorded signal (including legacy runs before the time guard).
+    for item in ledger:
+        obs = item.get("observation")
+        if not isinstance(obs, dict):
+            continue
+        try:
+            recorded = dt.datetime.fromisoformat(item["recorded_at"])
+            observed = dt.date.fromisoformat(obs["date"])
+            signal = dt.date.fromisoformat(item["signal_date"])
+            valid = (recorded.tzinfo is not None and
+                     observed > recorded.astimezone(dt.timezone(dt.timedelta(hours=8))).date()
+                     and observed > signal)
+        except (KeyError, ValueError, TypeError):
+            valid = False
+        if not valid:
+            obs["status"] = "quarantined_not_point_in_time"
+            obs["eligible_for_evaluation"] = False
     existing={x["signal_date"] for x in ledger}
     if quotes:
         latest=max(q[0]["date"] for q in quotes.values())
