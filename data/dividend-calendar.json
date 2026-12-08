@@ -7550,6 +7550,30 @@
         "pay_candidates": [],
         "conflict": false
       }
+    ],
+    "5306": [
+      {
+        "ex": "2026-12-21",
+        "pay": null,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL",
+        "sources": [
+          "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+        ],
+        "pay_candidates": [],
+        "conflict": false
+      }
+    ],
+    "6123": [
+      {
+        "ex": "2026-12-23",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
+        ],
+        "pay_candidates": [],
+        "conflict": false
+      }
     ]
   },
   "evidence": {
@@ -11258,12 +11282,26 @@
         "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
+    ],
+    "5306": [
+      {
+        "ex": "2026-12-21",
+        "pay": null,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+      }
+    ],
+    "6123": [
+      {
+        "ex": "2026-12-23",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
+      }
     ]
   },
   "status": {
     "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL": {
       "ok": true,
-      "records": 61,
+      "records": 56,
       "keys": [
         "Date",
         "Code",
@@ -11316,7 +11354,7 @@
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost": {
       "ok": true,
-      "records": 62,
+      "records": 63,
       "keys": [
         "ExRrightsExDividendDate",
         "SecuritiesCompanyCode",
@@ -11359,5 +11397,5 @@
       "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-07T11:22:04.856970+00:00"
+  "updated": "2026-12-08T11:14:09.082076+00:00"
 }
