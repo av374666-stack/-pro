@@ -4,8 +4,12 @@ on:
     paths:
       - 'scripts/paper_live.py'
       - '.github/workflows/paper-shadow.yml'
+  workflow_run:
+    workflows: ['Official Taiwan quotes']
+    types: [completed]
+    branches: [main]
   schedule:
-    - cron: '35 8 * * 1-5'
+    - cron: '30 12 * * 1-5'
   workflow_dispatch:
 permissions:
   contents: write
@@ -14,6 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   observe:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
