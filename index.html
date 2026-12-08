@@ -246,6 +246,7 @@ async function showSmartScores(){
  results.sort((a,b)=>b.score-a.score||String(a.x.code).localeCompare(String(b.x.code)));
  target.replaceChildren();
  const status=document.createElement('p');status.textContent='已評分 '+results.length+' 檔｜資料不足 '+missing+' 檔｜ETF '+etfs+' 檔（獨立評分資料待核驗）';target.append(status);
+ if(issues.length){const all=document.createElement('details');const title=document.createElement('summary');title.textContent='完整驗收紀錄';all.append(title);for(const row of rows){const p=document.createElement('p');p.textContent=row.name+'：'+row.state+(row.detail?'｜'+row.detail:'');all.append(p)}output.append(all)}
  const note=document.createElement('p');note.textContent='評分為固定規則試算，非投資建議。估值採本益比，股利採已核驗年度現金股利。';target.append(note);
  for(const a of results){const d=document.createElement('details');const h=document.createElement('summary');h.textContent=a.x.code+' '+a.x.name+'｜'+a.score+' 分';d.append(h);const p=document.createElement('p');p.textContent='現價 '+a.price+'｜EPS '+a.financial.ttm_eps+'｜ROE '+a.financial.roe_pct+'%｜本益比 '+(a.pe===null?'不適用':a.pe.toFixed(2))+'｜殖利率 '+a.yieldPct.toFixed(2)+'%';d.append(p);const detail=document.createElement('p');detail.textContent=['獲利能力','財務體質','成長能力','股價估值','股利表現'].map((n,i)=>n+' '+a.parts[i].toFixed(1)+'/'+[25,20,20,25,10][i]).join('｜');d.append(detail);const link=document.createElement('a');link.href=a.financial.source_url;link.textContent='財報來源｜'+a.financial.as_of;d.append(link);target.append(d)}
  if(!results.length){const p=document.createElement('p');p.textContent='尚無完整可核驗的標準化財報，不產生虛構排名。';target.append(p)}
@@ -553,14 +554,14 @@ body{padding-bottom:calc(32px + 72px * max(1,var(--font-scale,1)) + env(safe-are
 const report=document.createElement('details');
 report.id='mobile-self-check';
 report.style.cssText='margin:8px 0;padding:10px;border:1px solid #746344;border-radius:10px;color:#e5c47b';
-const summary=document.createElement('summary');summary.textContent='手機自主驗收';
+const summary=document.createElement('summary');summary.textContent='系統健康｜檢查中';summary.style.cssText='font-size:1.05em;font-weight:700;cursor:pointer;min-height:44px;align-content:center';
 const output=document.createElement('div');output.setAttribute('aria-live','polite');
 const button=document.createElement('button');button.textContent='一鍵重新驗收';
 report.append(summary,output,button);
 const panel=document.getElementById('panel');if(!panel)return;panel.before(report);
 let busy=false;
 async function run(){
- if(busy)return;busy=true;button.disabled=true;output.textContent='驗收中…';
+ if(busy)return;busy=true;button.disabled=true;output.textContent='驗收中…';summary.textContent='系統健康｜檢查中';
  const rows=[];const add=(name,state,detail='')=>rows.push({name,state,detail});
  const read=async path=>{const c=new AbortController();const timer=setTimeout(()=>c.abort(),12000);try{const r=await fetch(new URL(path,location.href),{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}};
  try{
@@ -571,6 +572,8 @@ async function run(){
  add('線上版本完整性',hash===version.index_sha256?'通過':'異常',String(version.sha).slice(0,12));
  const embedded=document.querySelector('meta[name="release-sha"]')?.content;
  add('目前手機頁面版本',embedded?embedded===version.sha?'通過':'需更新':'未驗證',embedded||'目前頁面沒有內嵌版本');
+ const requested=new URL(location.href).searchParams.get('release');
+ if(requested===version.sha && embedded===version.sha && hash===version.index_sha256)add('快取更新後版本核對','通過','版本與線上相符；不單獨證明自動跳轉');
  if(embedded!==version.sha && hash===version.index_sha256 && /^[a-f0-9]{40}$/.test(version.sha)){
    const target=new URL('index.html',location.href);
    target.searchParams.set('release',version.sha);
@@ -589,7 +592,10 @@ async function run(){
  const functions=[['行情',typeof loadQuotes],['持股',typeof portfolioDashboard],['買賣紀錄',typeof recordHoldingForm],['ETF',typeof showInvestmentList],['智慧選股',typeof showSmartScores],['每日精選',typeof showDailyAI],['資產配置',typeof pro3Allocation],['策略回測',typeof loadVerifiedBacktest],['河流圖',typeof openYieldRiver],['返回鍵',typeof appBack]];
  for(const [name,type] of functions)add(name+'程式入口',type==='function'?'存在':'異常','尚未操作驗證');
  await Promise.all(['quotes','fundamentals','dividend-calendar','etf-annual','indices','paper-shadow'].map(async name=>{try{const data=await read('data/'+name+'.json');const empty=data==null||(Array.isArray(data)&&!data.length)||(Array.isArray(data?.rows)&&!data.rows.length);add(name+'資料',empty?'資料不足':'可讀','不代表數值正確')}catch(e){add(name+'資料','異常',e.message)}}));
- output.replaceChildren();for(const row of rows){const p=document.createElement('p');p.style.margin='6px 0';p.textContent=row.name+'：'+row.state+(row.detail?'｜'+row.detail:'');output.append(p)}
+ const issues=rows.filter(x=>['異常','需更新','需檢查','未驗證','資料不足'].includes(x.state));
+ const versionOK=rows.some(x=>x.name==='目前手機頁面版本'&&x.state==='通過')&&rows.some(x=>x.name==='線上版本完整性'&&x.state==='通過');
+ summary.textContent=(versionOK?'版本正確':'版本待確認')+'｜'+(issues.length?issues.length+' 項待處理':'基礎檢查正常');summary.style.color=issues.length?'#e5c47b':'#79d6a0';report.open=false;
+ output.replaceChildren();const visible=issues.length?issues:rows;for(const row of visible){const p=document.createElement('p');p.style.margin='6px 0';p.textContent=row.name+'：'+row.state+(row.detail?'｜'+row.detail:'');output.append(p)}
  const note=document.createElement('p');note.textContent='唯讀檢查；實際買賣、頁面互動及模型績效仍需獨立驗收。';output.append(note);
  const copy=document.createElement('button');copy.textContent='複製驗收結果';copy.onclick=async()=>{try{await navigator.clipboard.writeText(rows.map(x=>x.name+'：'+x.state+' '+x.detail).join('\n'));copy.textContent='已複製'}catch{copy.textContent='無法複製，請截圖'}};output.append(copy);
  busy=false;button.disabled=false;
