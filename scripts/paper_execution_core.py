@@ -44,5 +44,40 @@ class Regression(unittest.TestCase):
     def test_nonfinite_quote(self):
         with self.assertRaises(ValueError):
             simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00","NaN",110,1000,200000)
+def simulate_verified_round_trip(signal_at, buy, sell, shares, cash, *, max_age_seconds=60, **costs):
+    """Require timestamped executable quote evidence, never closing-price proxies."""
+    if not isinstance(max_age_seconds, int) or max_age_seconds <= 0:
+        raise ValueError("invalid freshness limit")
+    if not buy.get("symbol") or buy.get("symbol") != sell.get("symbol"):
+        raise ValueError("symbol mismatch")
+    for q, side in ((buy, "ask"), (sell, "bid")):
+        if q.get("kind") != "executable_quote" or not q.get("source"):
+            raise ValueError("executable quote provenance required")
+        observed = dt.datetime.fromisoformat(q["observed_at"])
+        executed = dt.datetime.fromisoformat(q["execution_at"])
+        if observed.tzinfo is None or executed.tzinfo is None:
+            raise ValueError("timezone required")
+        if not 0 <= (executed-observed).total_seconds() <= max_age_seconds:
+            raise ValueError("stale or future quote")
+        if type(q.get(side+"_size")) is not int or q[side+"_size"] < shares:
+            raise ValueError("insufficient displayed liquidity")
+    result = simulate_round_trip(signal_at, buy["execution_at"], sell["execution_at"],
+                                 buy["ask"], sell["bid"], shares, cash, **costs)
+    result["quote_evidence"] = {"buy": dict(buy), "sell": dict(sell)}
+    result["symbol"] = buy["symbol"]
+    return result
+
+class QuoteRegression(unittest.TestCase):
+    def test_quote_gate(self):
+        signal = "2026-01-01T12:00:00+08:00"
+        buy = dict(symbol="TEST", kind="executable_quote", source="synthetic_test",
+                   observed_at="2026-01-02T09:00:00+08:00", execution_at="2026-01-02T09:00:01+08:00", ask=100, ask_size=1000)
+        sell = dict(symbol="TEST", kind="executable_quote", source="synthetic_test",
+                    observed_at="2026-01-05T09:00:00+08:00", execution_at="2026-01-05T09:00:01+08:00", bid=110, bid_size=1000)
+        self.assertEqual(simulate_verified_round_trip(signal,buy,sell,1000,200000)["net_pnl"],"9160")
+        for patch in ({"kind":"daily_close"}, {"ask_size":999}, {"observed_at":"2026-01-02T08:00:00+08:00"}, {"observed_at":"2026-01-02T09:00:02+08:00"}, {"symbol":"OTHER"}):
+            with self.assertRaises(ValueError):
+                simulate_verified_round_trip(signal,dict(buy,**patch),sell,1000,200000)
+
 if __name__ == "__main__":
     unittest.main()
