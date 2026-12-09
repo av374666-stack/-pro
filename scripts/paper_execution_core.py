@@ -31,7 +31,10 @@ def simulate_round_trip(signal_at, buy_at, sell_at, buy_quote, sell_quote, share
 class Regression(unittest.TestCase):
     def test_costs(self):
         a=simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",100,110,1000,200000)
-        self.assertEqual(a["net_pnl"],"9161")
+        self.assertEqual(a["net_pnl"],"9160")
+        self.assertEqual(a["ending_cash"],"209160")
+        self.assertEqual(a["buy_debit"],"100243")
+        self.assertEqual(a["sell_credit"],"109403")
     def test_no_lookahead(self):
         with self.assertRaises(ValueError):
             simulate_round_trip("2026-01-02T09:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",100,110,1000,200000)
