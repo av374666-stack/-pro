@@ -6919,8 +6919,9 @@
       {
         "ex": "2026-12-10",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -10916,6 +10917,11 @@
       {
         "ex": "2026-12-10",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-10",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
@@ -11301,7 +11307,7 @@
   "status": {
     "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL": {
       "ok": true,
-      "records": 56,
+      "records": 54,
       "keys": [
         "Date",
         "Code",
@@ -11349,8 +11355,31 @@
       ]
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily": {
-      "ok": false,
-      "error": "no recognized records; keys=['Date', 'SecuritiesCompanyCode', 'CompanyName', 'ClosePriceBeforeExRightsDiviend', 'ExRightsDiviendQuote', 'StockDividend', 'CashDividend', 'StockDividendPlusCashDividend', 'ExRightsDiviend', 'LimitUp', 'LimitDown', 'OpeningReferencePrice', 'DividendDeductedQuote', 'CashDivdend', 'StockDivdendThousandShares', 'CashCapitalIncreaseShares', 'SubscriptionPricePerShare', 'AllocatedForPublicUnderwriting', 'SubscribedByEmployees', 'SubscribedByExistingShareholders', 'SubscribedProRataThousandShares']"
+      "ok": true,
+      "records": 1,
+      "keys": [
+        "Date",
+        "SecuritiesCompanyCode",
+        "CompanyName",
+        "ClosePriceBeforeExRightsDiviend",
+        "ExRightsDiviendQuote",
+        "StockDividend",
+        "CashDividend",
+        "StockDividendPlusCashDividend",
+        "ExRightsDiviend",
+        "LimitUp",
+        "LimitDown",
+        "OpeningReferencePrice",
+        "DividendDeductedQuote",
+        "CashDivdend",
+        "StockDivdendThousandShares",
+        "CashCapitalIncreaseShares",
+        "SubscriptionPricePerShare",
+        "AllocatedForPublicUnderwriting",
+        "SubscribedByEmployees",
+        "SubscribedByExistingShareholders",
+        "SubscribedProRataThousandShares"
+      ]
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost": {
       "ok": true,
@@ -11397,5 +11426,5 @@
       "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-08T11:14:09.082076+00:00"
+  "updated": "2026-12-09T11:54:06.186530+00:00"
 }
