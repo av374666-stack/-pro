@@ -124,6 +124,42 @@ def refresh(old, loader=fetch):
         except Exception as e:
             status[key]={"ok":False,"error":str(e),"count":len(datasets.get(key,{}).get("rows",[]))}
     return {**old,"schema_version":1,"attempted_at":now,"datasets":datasets,"status":status,"normalized":normalize(datasets)}
+def archive_shards(result, root=None):
+    """Additive, lossless snapshot shards; legacy database remains authoritative."""
+    import gzip, hashlib
+    root = root or PATH.parent / "fundamentals-shards"
+    root.mkdir(parents=True, exist_ok=True)
+    def canonical(value):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    manifest = {"schema_version": 1, "shards": []}
+    for key, dataset in sorted(result.get("datasets", {}).items()):
+        snapshots = [*dataset.get("history", []), {k:v for k,v in dataset.items() if k != "history"}]
+        for index, snapshot in enumerate(snapshots):
+            groups = {}
+            for position, row in enumerate(snapshot.get("rows", [])):
+                year = str(row.get("年度") or row.get("Year") or "")
+                if year.isdigit() and len(year) <= 4:
+                    year = str(int(year) + 1911 if int(year) < 1911 else int(year))
+                else:
+                    year = "unknown"
+                groups.setdefault(year, []).append([position, row])
+            for year, rows in sorted(groups.items()):
+                payload = canonical({"metadata": {k:v for k,v in snapshot.items() if k != "rows"}, "rows": rows})
+                digest = hashlib.sha256(payload).hexdigest()
+                name = f"{key}-{year}-{digest}.json.gz"
+                target = root / name
+                if not target.exists():
+                    tmp = target.with_suffix(".tmp")
+                    tmp.write_bytes(gzip.compress(payload, mtime=0))
+                    os.replace(tmp, target)
+                if gzip.decompress(target.read_bytes()) != payload:
+                    raise ValueError("Shard integrity failure: " + name)
+                manifest["shards"].append({"dataset": key, "year": year, "snapshot": index, "path": name, "count": len(rows), "sha256": digest})
+    tmp = root / "manifest.tmp"
+    tmp.write_bytes(canonical(manifest))
+    os.replace(tmp, root / "manifest.json")
+    return manifest
+
 def main():
     old=json.loads(PATH.read_text(encoding="utf-8")) if PATH.exists() and PATH.stat().st_size else {}
     if "--normalize-only" in __import__("sys").argv:
@@ -132,6 +168,7 @@ def main():
             raise ValueError("No normalized financial rows")
     else:
         result=refresh(old)
+    archive_shards(result)
     PATH.parent.mkdir(exist_ok=True)
     tmp=PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(result,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
