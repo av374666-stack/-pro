@@ -38,5 +38,11 @@ class Regression(unittest.TestCase):
     def test_no_lookahead(self):
         with self.assertRaises(ValueError):
             simulate_round_trip("2026-01-02T09:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",100,110,1000,200000)
+    def test_insufficient_cash(self):
+        with self.assertRaises(ValueError):
+            simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",100,110,1000,100000)
+    def test_nonfinite_quote(self):
+        with self.assertRaises(ValueError):
+            simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00","NaN",110,1000,200000)
 if __name__ == "__main__":
     unittest.main()
