@@ -53,6 +53,19 @@ def run(snapshot, ledger, today):
                      and observed > signal)
         except (KeyError, ValueError, TypeError):
             valid = False
+        if valid:
+            try:
+                reference = float(item["reference_close"])
+                close = float(obs["close"])
+                raw = float(obs["raw_price_return"])
+                valid_numeric = (all(math.isfinite(v) for v in (reference, close, raw))
+                                 and reference > 0 and close > 0
+                                 and math.isclose(raw, close/reference-1, rel_tol=1e-9, abs_tol=1e-12))
+            except (KeyError, ValueError, TypeError, OverflowError):
+                valid_numeric = False
+            if not valid_numeric:
+                obs["status"] = "quarantined_invalid_observation"
+                obs["eligible_for_evaluation"] = False
         if not valid:
             obs["status"] = "quarantined_not_point_in_time"
             obs["eligible_for_evaluation"] = False
