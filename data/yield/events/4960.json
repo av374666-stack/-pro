@@ -1,0 +1,1 @@
+{"source": "https://api.finmindtrade.com/api/v4/data", "code": "4960", "requested_start": "2015-12-02", "requested_end": "2026-12-10", "raw_record_count": 4, "dividends": [{"date": "2016-07-14", "cash": 0.5}, {"date": "2022-07-15", "cash": 0.50033227}, {"date": "2023-07-17", "cash": 0.3002668}], "splits": [], "split_coverage_verified": false}
