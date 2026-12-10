@@ -66,10 +66,12 @@ def simulate_verified_round_trip(signal_at, buy, sell, shares, cash, *, max_age_
         raise ValueError("signal timezone required")
     if type(max_age_seconds) is not int or max_age_seconds <= 0:
         raise ValueError("invalid freshness limit")
-    if not buy.get("symbol") or buy.get("symbol") != sell.get("symbol"):
+    if type(shares) is not int or shares <= 0:
+        raise ValueError("positive integer shares required")
+    if not isinstance(buy.get("symbol"), str) or not buy["symbol"].strip() or buy.get("symbol") != sell.get("symbol"):
         raise ValueError("symbol mismatch")
     for q, side in ((buy, "ask"), (sell, "bid")):
-        if q.get("kind") != "executable_quote" or not q.get("source"):
+        if q.get("kind") != "executable_quote" or not isinstance(q.get("source"), str) or not q["source"].strip():
             raise ValueError("executable quote provenance required")
         observed = dt.datetime.fromisoformat(q["observed_at"])
         executed = dt.datetime.fromisoformat(q["execution_at"])
@@ -107,7 +109,13 @@ class QuoteRegression(unittest.TestCase):
             simulate_verified_round_trip("2026-01-02T09:00:00+08:00",buy,sell,1000,200000)
         with self.assertRaises(ValueError):
             simulate_verified_round_trip(signal,buy,dict(sell, observed_at=buy["observed_at"], execution_at="2026-01-02T09:00:02+08:00"),1000,200000)
-        for patch in ({"kind":"daily_close"}, {"ask_size":999}, {"observed_at":"2026-01-02T08:00:00+08:00"}, {"observed_at":"2026-01-02T09:00:02+08:00"}, {"symbol":"OTHER"}):
+        for invalid in (True, 0, -1, "1000", 1.5):
+            with self.assertRaises(ValueError):
+                simulate_verified_round_trip(signal,buy,sell,invalid,200000)
+        for invalid in (" ", 123):
+            with self.assertRaises(ValueError):
+                simulate_verified_round_trip(signal,dict(buy,symbol=invalid),dict(sell,symbol=invalid),1000,200000)
+        for patch in ({"source":" "}, {"source":123}, {"kind":"daily_close"}, {"ask_size":999}, {"observed_at":"2026-01-02T08:00:00+08:00"}, {"observed_at":"2026-01-02T09:00:02+08:00"}, {"symbol":"OTHER"}):
             with self.assertRaises(ValueError):
                 simulate_verified_round_trip(signal,dict(buy,**patch),sell,1000,200000)
 
