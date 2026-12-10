@@ -62,6 +62,8 @@ def simulate_verified_round_trip(signal_at, buy, sell, shares, cash, *, max_age_
             raise ValueError("timezone required")
         if observed <= signal:
             raise ValueError("quote must be observed after signal")
+        if side == "bid" and observed <= dt.datetime.fromisoformat(buy["execution_at"]):
+            raise ValueError("exit quote must follow entry execution")
         if not 0 <= (executed-observed).total_seconds() <= max_age_seconds:
             raise ValueError("stale or future quote")
         if type(q.get(side+"_size")) is not int or q[side+"_size"] < shares:
@@ -88,6 +90,8 @@ class QuoteRegression(unittest.TestCase):
         self.assertEqual(result["provenance_status"], "caller_supplied_unverified")
         with self.assertRaises(ValueError):
             simulate_verified_round_trip("2026-01-02T09:00:00+08:00",buy,sell,1000,200000)
+        with self.assertRaises(ValueError):
+            simulate_verified_round_trip(signal,buy,dict(sell, observed_at=buy["observed_at"], execution_at="2026-01-02T09:00:02+08:00"),1000,200000)
         for patch in ({"kind":"daily_close"}, {"ask_size":999}, {"observed_at":"2026-01-02T08:00:00+08:00"}, {"observed_at":"2026-01-02T09:00:02+08:00"}, {"symbol":"OTHER"}):
             with self.assertRaises(ValueError):
                 simulate_verified_round_trip(signal,dict(buy,**patch),sell,1000,200000)
