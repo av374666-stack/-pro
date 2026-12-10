@@ -26,12 +26,14 @@ def simulate_round_trip(signal_at, buy_at, sell_at, buy_quote, sell_quote, share
     if debit > c:
         raise ValueError("insufficient virtual cash")
     credit = gross_sell-sell_fee-sell_tax
-    return {"mode":"paper_only","buy_debit":str(debit),"sell_credit":str(credit),"net_pnl":str(credit-debit),"ending_cash":str(c-debit+credit),"buy_fee":str(buy_fee),"sell_fee":str(sell_fee),"sell_tax":str(sell_tax),"corporate_actions":"not_included","settlement":"not_modeled"}
+    return {"mode":"paper_only","buy_debit":str(debit),"sell_credit":str(credit),"net_pnl":str(credit-debit),"ending_cash":str(c-debit+credit),"buy_fee":str(buy_fee),"sell_fee":str(sell_fee),"sell_tax":str(sell_tax),"corporate_actions":"not_included","settlement":"not_modeled","performance_eligible":False,"provenance_status":"price_inputs_unverified"}
 
 class Regression(unittest.TestCase):
     def test_costs(self):
         a=simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",100,110,1000,200000)
         self.assertEqual(a["net_pnl"],"9160")
+        self.assertFalse(a["performance_eligible"])
+        self.assertEqual(a["provenance_status"],"price_inputs_unverified")
         self.assertEqual(a["ending_cash"],"209160")
         self.assertEqual(a["buy_debit"],"100243")
         self.assertEqual(a["sell_credit"],"109403")
