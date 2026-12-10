@@ -26,6 +26,8 @@ def simulate_round_trip(signal_at, buy_at, sell_at, buy_quote, sell_quote, share
     if debit > c:
         raise ValueError("insufficient virtual cash")
     credit = gross_sell-sell_fee-sell_tax
+    if c-debit+credit < 0:
+        raise ValueError("insufficient virtual cash for exit costs")
     return {"mode":"paper_only","buy_debit":str(debit),"sell_credit":str(credit),"net_pnl":str(credit-debit),"ending_cash":str(c-debit+credit),"buy_fee":str(buy_fee),"sell_fee":str(sell_fee),"sell_tax":str(sell_tax),"corporate_actions":"not_included","settlement":"not_modeled","performance_eligible":False,"provenance_status":"price_inputs_unverified"}
 
 class Regression(unittest.TestCase):
@@ -43,6 +45,9 @@ class Regression(unittest.TestCase):
     def test_insufficient_cash(self):
         with self.assertRaises(ValueError):
             simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",100,110,1000,100000)
+    def test_exit_cost_cash_guard(self):
+        with self.assertRaises(ValueError):
+            simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",100,1,1,120,slippage="0")
     def test_nonfinite_quote(self):
         with self.assertRaises(ValueError):
             simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00","NaN",110,1000,200000)
