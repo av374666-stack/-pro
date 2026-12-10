@@ -17,8 +17,12 @@ def simulate_round_trip(signal_at, buy_at, sell_at, buy_quote, sell_quote, share
     b,s,c,f,t,l,m = map(lambda x: Decimal(str(x)), (buy_quote,sell_quote,cash,fee,tax,slippage,min_fee))
     if not all(x.is_finite() for x in (b,s,c,f,t,l,m)) or min(b,s)<=0 or min(c,f,t,l,m)<0 or max(f,t,l)>=1:
         raise ValueError("invalid execution inputs")
+    if c != money(c) or m != money(m):
+        raise ValueError("cash and minimum fee must be whole TWD")
     gross_buy = money(b*(1+l)*shares)
     gross_sell = money(s*(1-l)*shares)
+    if min(gross_buy, gross_sell) <= 0:
+        raise ValueError("rounded execution notional must be positive")
     buy_fee = max(m,money(gross_buy*f))
     sell_fee = max(m,money(gross_sell*f))
     sell_tax = money(gross_sell*t)
@@ -48,6 +52,10 @@ class Regression(unittest.TestCase):
     def test_exit_cost_cash_guard(self):
         with self.assertRaises(ValueError):
             simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",100,1,1,120,slippage="0")
+    def test_currency_precision_and_zero_notional(self):
+        for buy, sell, cash, costs in ((100,110,"200000.5",{}), (100,110,200000,{"min_fee":"20.5"}), ("0.01",110,200000,{}), (100,"0.01",200000,{})):
+            with self.assertRaises(ValueError):
+                simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",buy,sell,1,cash,**costs)
     def test_nonfinite_quote(self):
         with self.assertRaises(ValueError):
             simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00","NaN",110,1000,200000)
