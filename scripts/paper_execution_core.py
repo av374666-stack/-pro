@@ -70,6 +70,9 @@ def simulate_verified_round_trip(signal_at, buy, sell, shares, cash, *, max_age_
                                  buy["ask"], sell["bid"], shares, cash, **costs)
     result["quote_evidence"] = {"buy": dict(buy), "sell": dict(sell)}
     result["symbol"] = buy["symbol"]
+    # Caller-supplied quote labels are not independent provenance verification.
+    result["performance_eligible"] = False
+    result["provenance_status"] = "caller_supplied_unverified"
     return result
 
 class QuoteRegression(unittest.TestCase):
@@ -79,7 +82,10 @@ class QuoteRegression(unittest.TestCase):
                    observed_at="2026-01-02T09:00:00+08:00", execution_at="2026-01-02T09:00:01+08:00", ask=100, ask_size=1000)
         sell = dict(symbol="TEST", kind="executable_quote", source="synthetic_test",
                     observed_at="2026-01-05T09:00:00+08:00", execution_at="2026-01-05T09:00:01+08:00", bid=110, bid_size=1000)
-        self.assertEqual(simulate_verified_round_trip(signal,buy,sell,1000,200000)["net_pnl"],"9160")
+        result = simulate_verified_round_trip(signal,buy,sell,1000,200000)
+        self.assertEqual(result["net_pnl"],"9160")
+        self.assertFalse(result["performance_eligible"])
+        self.assertEqual(result["provenance_status"], "caller_supplied_unverified")
         with self.assertRaises(ValueError):
             simulate_verified_round_trip("2026-01-02T09:00:00+08:00",buy,sell,1000,200000)
         for patch in ({"kind":"daily_close"}, {"ask_size":999}, {"observed_at":"2026-01-02T08:00:00+08:00"}, {"observed_at":"2026-01-02T09:00:02+08:00"}, {"symbol":"OTHER"}):
