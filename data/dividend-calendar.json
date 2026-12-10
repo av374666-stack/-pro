@@ -7575,6 +7575,30 @@
         "pay_candidates": [],
         "conflict": false
       }
+    ],
+    "2474": [
+      {
+        "ex": "2026-12-23",
+        "pay": null,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL",
+        "sources": [
+          "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+        ],
+        "pay_candidates": [],
+        "conflict": false
+      }
+    ],
+    "2753": [
+      {
+        "ex": "2026-12-23",
+        "pay": null,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL",
+        "sources": [
+          "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+        ],
+        "pay_candidates": [],
+        "conflict": false
+      }
     ]
   },
   "evidence": {
@@ -11302,12 +11326,26 @@
         "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
+    ],
+    "2474": [
+      {
+        "ex": "2026-12-23",
+        "pay": null,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+      }
+    ],
+    "2753": [
+      {
+        "ex": "2026-12-23",
+        "pay": null,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+      }
     ]
   },
   "status": {
     "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL": {
       "ok": true,
-      "records": 54,
+      "records": 56,
       "keys": [
         "Date",
         "Code",
@@ -11426,5 +11464,5 @@
       "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-09T11:54:06.186530+00:00"
+  "updated": "2026-12-10T11:57:09.663243+00:00"
 }
