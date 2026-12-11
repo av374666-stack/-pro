@@ -9,7 +9,10 @@ def money(x):
     return x.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
 
 def simulate_round_trip(signal_at, buy_at, sell_at, buy_quote, sell_quote, shares, cash, *, fee="0.001425", tax="0.003", slippage="0.001", min_fee="20"):
-    times = [dt.datetime.fromisoformat(x) for x in (signal_at,buy_at,sell_at)]
+    try:
+        times = [dt.datetime.fromisoformat(x) for x in (signal_at,buy_at,sell_at)]
+    except (TypeError, ValueError) as exc:
+        raise ValueError("invalid execution timestamp") from exc
     if any(t.tzinfo is None for t in times) or not times[0] < times[1] < times[2]:
         raise ValueError("strict chronological execution required")
     if type(shares) is not int or shares <= 0:
@@ -46,6 +49,10 @@ class Regression(unittest.TestCase):
         self.assertEqual(a["ending_cash"],"209160")
         self.assertEqual(a["buy_debit"],"100243")
         self.assertEqual(a["sell_credit"],"109403")
+    def test_invalid_timestamps(self):
+        for bad in (None, True, 123, "", "invalid"):
+            with self.assertRaises(ValueError):
+                simulate_round_trip(bad,"2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",100,110,1000,200000)
     def test_no_lookahead(self):
         with self.assertRaises(ValueError):
             simulate_round_trip("2026-01-02T09:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",100,110,1000,200000)
