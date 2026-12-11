@@ -1,7 +1,7 @@
 """Experimental paper execution only; no broker or personal holdings.
 Caller must supply verified executable quotes and corporate-action handling.
 """
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 import datetime as dt
 import unittest
 
@@ -14,7 +14,10 @@ def simulate_round_trip(signal_at, buy_at, sell_at, buy_quote, sell_quote, share
         raise ValueError("strict chronological execution required")
     if type(shares) is not int or shares <= 0:
         raise ValueError("positive integer shares required")
-    b,s,c,f,t,l,m = map(lambda x: Decimal(str(x)), (buy_quote,sell_quote,cash,fee,tax,slippage,min_fee))
+    try:
+        b,s,c,f,t,l,m = map(lambda x: Decimal(str(x)), (buy_quote,sell_quote,cash,fee,tax,slippage,min_fee))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError("invalid monetary input") from exc
     if not all(x.is_finite() for x in (b,s,c,f,t,l,m)) or min(b,s)<=0 or min(c,f,t,l,m)<0 or max(f,t,l)>=1:
         raise ValueError("invalid execution inputs")
     if c != money(c) or m != money(m):
@@ -56,6 +59,10 @@ class Regression(unittest.TestCase):
         for buy, sell, cash, costs in ((100,110,"200000.5",{}), (100,110,200000,{"min_fee":"20.5"}), ("0.01",110,200000,{}), (100,"0.01",200000,{})):
             with self.assertRaises(ValueError):
                 simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",buy,sell,1,cash,**costs)
+    def test_malformed_monetary_inputs(self):
+        for bad in (True, None, "", "not-a-price", {}):
+            with self.assertRaises(ValueError):
+                simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00",bad,110,1000,200000)
     def test_nonfinite_quote(self):
         with self.assertRaises(ValueError):
             simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00","NaN",110,1000,200000)
