@@ -1,0 +1,1 @@
+{"source": "https://api.finmindtrade.com/api/v4/data", "code": "5251", "requested_start": "2015-12-03", "requested_end": "2026-12-11", "raw_record_count": 3, "dividends": [{"date": "2016-08-19", "cash": 2.00593064}, {"date": "2017-07-10", "cash": 2.0008025}, {"date": "2018-07-16", "cash": 0.60013598}], "splits": [], "split_coverage_verified": false}
