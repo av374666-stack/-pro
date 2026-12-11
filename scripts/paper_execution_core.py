@@ -75,7 +75,16 @@ class Regression(unittest.TestCase):
             simulate_round_trip("2026-01-01T12:00:00+08:00","2026-01-02T09:00:00+08:00","2026-01-05T09:00:00+08:00","NaN",110,1000,200000)
 def simulate_verified_round_trip(signal_at, buy, sell, shares, cash, *, max_age_seconds=60, **costs):
     """Require timestamped executable quote evidence, never closing-price proxies."""
-    signal = dt.datetime.fromisoformat(signal_at)
+    if not isinstance(buy, dict) or not isinstance(sell, dict):
+        raise ValueError("quote evidence must be objects")
+    try:
+        signal = dt.datetime.fromisoformat(signal_at)
+        for q, side in ((buy, "ask"), (sell, "bid")):
+            dt.datetime.fromisoformat(q["observed_at"])
+            dt.datetime.fromisoformat(q["execution_at"])
+            q[side]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("missing or invalid quote evidence") from exc
     if signal.tzinfo is None:
         raise ValueError("signal timezone required")
     if type(max_age_seconds) is not int or max_age_seconds <= 0:
@@ -115,6 +124,14 @@ class QuoteRegression(unittest.TestCase):
                    observed_at="2026-01-02T09:00:00+08:00", execution_at="2026-01-02T09:00:01+08:00", ask=100, ask_size=1000)
         sell = dict(symbol="TEST", kind="executable_quote", source="synthetic_test",
                     observed_at="2026-01-05T09:00:00+08:00", execution_at="2026-01-05T09:00:01+08:00", bid=110, bid_size=1000)
+        for bad in (None, [], "quote", {}):
+            with self.assertRaises(ValueError):
+                simulate_verified_round_trip(signal,bad,sell,1000,200000)
+        for field in ("observed_at", "execution_at", "ask"):
+            broken = dict(buy)
+            del broken[field]
+            with self.assertRaises(ValueError):
+                simulate_verified_round_trip(signal,broken,sell,1000,200000)
         result = simulate_verified_round_trip(signal,buy,sell,1000,200000)
         self.assertEqual(result["net_pnl"],"9160")
         self.assertFalse(result["performance_eligible"])
