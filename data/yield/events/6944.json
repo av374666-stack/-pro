@@ -1,0 +1,1 @@
+{"source": "https://api.finmindtrade.com/api/v4/data", "code": "6944", "requested_start": "2015-12-04", "requested_end": "2026-12-12", "raw_record_count": 5, "dividends": [{"date": "2023-08-28", "cash": 2.0}, {"date": "2024-07-12", "cash": 8.0}, {"date": "2025-07-11", "cash": 14.0}, {"date": "2026-07-23", "cash": 17.0}], "splits": [], "split_coverage_verified": false}
