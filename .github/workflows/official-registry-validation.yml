@@ -1,0 +1,36 @@
+name: Official registry validation
+on:
+  push:
+    branches: [ai/market-isolation-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        market: [listed_stock, otc_stock, etf]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch official registry with bounded retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if python scripts/fetch_official_registry.py "evidence/${{ matrix.market }}.json" --market "${{ matrix.market }}"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+      - name: Validate output
+        run: |
+          python -c 'import json,sys; rows=json.load(open(sys.argv[1])); assert rows; assert len({(r["market"],r["code"]) for r in rows})==len(rows); print("Verified registry rows:",len(rows))' "evidence/${{ matrix.market }}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: registry-${{ matrix.market }}
+          path: evidence/
+          if-no-files-found: error
