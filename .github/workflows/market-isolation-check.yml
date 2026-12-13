@@ -1,0 +1,39 @@
+name: Market isolation checks
+on:
+  push:
+    branches: ['ai/market-isolation-*']
+  pull_request:
+    paths:
+      - 'scripts/partition_market.py'
+      - '.github/workflows/market-isolation-check.yml'
+permissions:
+  contents: read
+jobs:
+  partition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify lossless partition and missing values
+        run: |
+          python - <<'PY'
+          import sys, tempfile, json
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from partition_market import publish, partition
+          rows = [{'market':'TWSE','code':'2330','eps':None}, {'market':'TPEx','code':'1234'}, {'code':'0050'}]
+          with tempfile.TemporaryDirectory() as tmp:
+              p = Path(tmp)
+              source = p/'source.json'
+              source.write_text(json.dumps({'rows':rows}))
+              before = source.read_bytes()
+              publish(source,p/'out','rows')
+              assert source.read_bytes() == before
+              assert json.loads((p/'out/twse.json').read_text())['rows'] == rows[:1]
+              assert json.loads((p/'out/tpex.json').read_text())['rows'] == rows[1:2]
+              assert json.loads((p/'out/unknown.json').read_text())['rows'] == rows[2:]
+              for bad in ({}, [None]):
+                  try: partition(bad)
+                  except ValueError: pass
+                  else: raise AssertionError('invalid input accepted')
+          PY
