@@ -17,6 +17,26 @@ def partition(rows):
     assert sum(map(len, groups.values())) == len(rows)
     return groups
 
+
+def partition_instruments(rows, registry):
+    """Use explicit, externally verified instrument metadata; quarantine unknowns.
+    Registry keys are (market, code), values are ordinary_stock or etf.
+    Legacy market-only output remains unchanged.
+    """
+    groups = {"listed_stock": [], "otc_stock": [], "etf": [], "unknown": []}
+    for market, entries in partition(rows).items():
+        for row in entries:
+            kind = registry.get((market, str(row.get("code", ""))))
+            bucket = "unknown"
+            if market in ("TWSE", "TPEX"):
+                if kind == "etf":
+                    bucket = "etf"
+                elif kind == "ordinary_stock":
+                    bucket = "listed_stock" if market == "TWSE" else "otc_stock"
+            groups[bucket].append(row)
+    assert sum(map(len, groups.values())) == len(rows)
+    return groups
+
 def publish(source, target, field):
     original = source.read_bytes()
     data = json.loads(original)
