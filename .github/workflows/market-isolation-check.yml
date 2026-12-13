@@ -20,7 +20,7 @@ jobs:
           import sys, tempfile, json
           from pathlib import Path
           sys.path.insert(0, 'scripts')
-          from partition_market import publish, partition
+          from partition_market import publish, partition, partition_instruments
           rows = [{'market':'TWSE','code':'2330','eps':None}, {'market':'TPEx','code':'1234'}, {'code':'0050'}]
           with tempfile.TemporaryDirectory() as tmp:
               p = Path(tmp)
@@ -36,4 +36,14 @@ jobs:
                   try: partition(bad)
                   except ValueError: pass
                   else: raise AssertionError('invalid input accepted')
+          listed = {'market':'TWSE','code':'2330','eps':None}
+          etf = {'market':'TWSE','code':'0050'}
+          otc = {'market':'TPEx','code':'1234'}
+          unknown = {'market':'TWSE','code':'9999'}
+          groups = partition_instruments([listed,etf,otc,unknown], {
+              ('TWSE','2330'):'ordinary_stock', ('TWSE','0050'):'etf',
+              ('TPEX','1234'):'ordinary_stock'})
+          assert groups == {'listed_stock':[listed], 'otc_stock':[otc],
+                            'etf':[etf], 'unknown':[unknown]}
+          assert partition_instruments([listed,etf], {})['unknown'] == [listed,etf]
           PY
