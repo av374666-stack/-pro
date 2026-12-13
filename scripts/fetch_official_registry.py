@@ -16,9 +16,9 @@ def fetch(url):
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent":"market-registry/1.0"}), timeout=30) as response:
         return json.load(response)
 
-def collect(fetcher=fetch):
+def collect(fetcher=fetch, sources=None):
     entries = {}
-    for market, kind, url, field in SOURCES:
+    for market, kind, url, field in (SOURCES if sources is None else sources):
         rows = fetcher(url)
         if not isinstance(rows, list) or not rows:
             raise ValueError("empty or invalid official response: " + url)
@@ -36,8 +36,13 @@ def main():
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=pathlib.Path)
+    parser.add_argument('--market', choices=['listed_stock', 'otc_stock', 'etf'])
     args = parser.parse_args()
-    entries = collect()
+    groups = {'listed_stock': [('TWSE', 'ordinary_stock')], 'otc_stock': [('TPEX', 'ordinary_stock')], 'etf': [('TWSE', 'etf'), ('TPEX', 'etf')]}
+    sources = None if args.market is None else [s for s in SOURCES if s[:2] in groups[args.market]]
+    if args.market == 'etf' and {s[0] for s in sources} != {'TWSE', 'TPEX'}:
+        raise ValueError('ETF registry coverage incomplete')
+    entries = collect(sources=sources)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent, delete=False) as f:
         json.dump(entries, f, ensure_ascii=False, indent=2)
