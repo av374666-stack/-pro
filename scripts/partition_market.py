@@ -37,10 +37,10 @@ def partition_instruments(rows, registry):
     assert sum(map(len, groups.values())) == len(rows)
     return groups
 
-def publish(source, target, field):
+def publish(source, target, field, registry=None):
     original = source.read_bytes()
     data = json.loads(original)
-    groups = partition(data[field])
+    groups = partition(data[field]) if registry is None else partition_instruments(data[field], registry)
     target.mkdir(parents=True, exist_ok=True)
     for market, rows in groups.items():
         payload = dict(data, **{field: rows})
@@ -52,4 +52,21 @@ def publish(source, target, field):
         raise RuntimeError("source changed during partition")
 
 if __name__ == "__main__":
-    publish(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3])
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("source", type=pathlib.Path)
+    parser.add_argument("target", type=pathlib.Path)
+    parser.add_argument("field")
+    parser.add_argument("--registry", type=pathlib.Path)
+    args = parser.parse_args()
+    registry = None
+    if args.registry is not None:
+        entries = json.loads(args.registry.read_text(encoding="utf-8"))
+        registry = {}
+        for entry in entries:
+            key = (entry["market"].upper(), str(entry["code"]))
+            kind = entry["kind"]
+            if key in registry and registry[key] != kind:
+                raise ValueError("conflicting instrument classification")
+            registry[key] = kind
+    publish(args.source, args.target, args.field, registry)
