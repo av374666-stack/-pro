@@ -1,0 +1,39 @@
+name: Market isolation CI
+on:
+  push:
+    branches: ['ai/market-isolation-ci-20261214']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify partition behavior
+        run: |
+          python - <<'PY'
+          from scripts.market_isolation import partition
+          rows = [
+              dict(code='2330', market='TWSE', type='stock'),
+              dict(code='6488', market='TPEX', type='stock'),
+              dict(code='0050', market='TWSE', type='ETF'),
+              dict(code='1234', market='TWSE'),
+          ]
+          result = partition(rows)
+          assert all(len(v) == 1 for v in result.values())
+          assert result['TWSE'][0]['code'] == '2330'
+          assert result['unclassified'][0]['code'] == '1234'
+          PY
+      - name: Partition repository snapshot without modifying sources
+        run: python scripts/market_isolation.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-isolation-evidence
+          path: market-validation-output/
+          if-no-files-found: error
