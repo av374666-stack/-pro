@@ -6932,8 +6932,9 @@
       {
         "ex": "2026-12-15",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -6992,8 +6993,9 @@
       {
         "ex": "2026-12-15",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7004,8 +7006,9 @@
       {
         "ex": "2026-12-15",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7016,8 +7019,9 @@
       {
         "ex": "2026-12-15",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7028,8 +7032,9 @@
       {
         "ex": "2026-12-15",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7615,6 +7620,30 @@
     "6629": [
       {
         "ex": "2026-12-28",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
+        ],
+        "pay_candidates": [],
+        "conflict": false
+      }
+    ],
+    "6763": [
+      {
+        "ex": "2026-12-31",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
+        ],
+        "pay_candidates": [],
+        "conflict": false
+      }
+    ],
+    "6561": [
+      {
+        "ex": "2027-01-06",
         "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
         "sources": [
@@ -10977,6 +11006,11 @@
       {
         "ex": "2026-12-15",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-15",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
@@ -11012,10 +11046,20 @@
       {
         "ex": "2026-12-15",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-15",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00970B": [
+      {
+        "ex": "2026-12-15",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-15",
         "pay": null,
@@ -11026,10 +11070,20 @@
       {
         "ex": "2026-12-15",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-15",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00989B": [
+      {
+        "ex": "2026-12-15",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-15",
         "pay": null,
@@ -11378,6 +11432,20 @@
         "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
+    ],
+    "6763": [
+      {
+        "ex": "2026-12-31",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
+      }
+    ],
+    "6561": [
+      {
+        "ex": "2027-01-06",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
+      }
     ]
   },
   "status": {
@@ -11431,12 +11499,35 @@
       ]
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily": {
-      "ok": false,
-      "error": "no recognized records; keys=['Date', 'SecuritiesCompanyCode', 'CompanyName', 'ClosePriceBeforeExRightsDiviend', 'ExRightsDiviendQuote', 'StockDividend', 'CashDividend', 'StockDividendPlusCashDividend', 'ExRightsDiviend', 'LimitUp', 'LimitDown', 'OpeningReferencePrice', 'DividendDeductedQuote', 'CashDivdend', 'StockDivdendThousandShares', 'CashCapitalIncreaseShares', 'SubscriptionPricePerShare', 'AllocatedForPublicUnderwriting', 'SubscribedByEmployees', 'SubscribedByExistingShareholders', 'SubscribedProRataThousandShares']"
+      "ok": true,
+      "records": 5,
+      "keys": [
+        "Date",
+        "SecuritiesCompanyCode",
+        "CompanyName",
+        "ClosePriceBeforeExRightsDiviend",
+        "ExRightsDiviendQuote",
+        "StockDividend",
+        "CashDividend",
+        "StockDividendPlusCashDividend",
+        "ExRightsDiviend",
+        "LimitUp",
+        "LimitDown",
+        "OpeningReferencePrice",
+        "DividendDeductedQuote",
+        "CashDivdend",
+        "StockDivdendThousandShares",
+        "CashCapitalIncreaseShares",
+        "SubscriptionPricePerShare",
+        "AllocatedForPublicUnderwriting",
+        "SubscribedByEmployees",
+        "SubscribedByExistingShareholders",
+        "SubscribedProRataThousandShares"
+      ]
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost": {
       "ok": true,
-      "records": 62,
+      "records": 58,
       "keys": [
         "ExRrightsExDividendDate",
         "SecuritiesCompanyCode",
@@ -11479,5 +11570,5 @@
       "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-13T11:36:14.456945+00:00"
+  "updated": "2026-12-14T12:04:59.483372+00:00"
 }
