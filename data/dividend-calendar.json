@@ -199,6 +199,18 @@
           "2026-12-29"
         ],
         "conflict": false
+      },
+      {
+        "ex": "2027-01-04",
+        "pay": "2027-01-28",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json",
+        "sources": [
+          "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+        ],
+        "pay_candidates": [
+          "2027-01-28"
+        ],
+        "conflict": false
       }
     ],
     "00713": [
@@ -7045,8 +7057,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7057,8 +7070,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7069,8 +7083,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7081,8 +7096,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7093,8 +7109,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7105,8 +7122,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7117,8 +7135,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7129,8 +7148,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7141,8 +7161,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7153,8 +7174,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7165,8 +7187,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7177,8 +7200,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7189,8 +7213,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7201,8 +7226,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7213,8 +7239,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7225,8 +7252,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7237,8 +7265,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7249,8 +7278,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7261,8 +7291,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7273,8 +7304,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7285,8 +7317,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7297,8 +7330,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7309,8 +7343,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7321,8 +7356,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7333,8 +7369,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7345,8 +7382,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7357,8 +7395,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7369,8 +7408,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7381,8 +7421,9 @@
       {
         "ex": "2026-12-16",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7652,6 +7693,18 @@
         "pay_candidates": [],
         "conflict": false
       }
+    ],
+    "2247": [
+      {
+        "ex": "2026-12-30",
+        "pay": null,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL",
+        "sources": [
+          "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+        ],
+        "pay_candidates": [],
+        "conflict": false
+      }
     ]
   },
   "evidence": {
@@ -7729,6 +7782,11 @@
         "ex": "2026-12-02",
         "pay": null,
         "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+      },
+      {
+        "ex": "2027-01-04",
+        "pay": "2027-01-28",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
       },
       {
         "ex": "2026-12-02",
@@ -11094,10 +11152,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00740B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11108,10 +11176,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00764B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11122,10 +11200,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00773B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11136,10 +11224,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00778B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11150,10 +11248,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00781B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11164,10 +11272,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00840B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11178,10 +11296,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00859B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11192,10 +11320,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00863B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11206,10 +11344,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00933B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11220,10 +11368,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00948B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11234,10 +11392,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00957B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11248,10 +11416,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00980T": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11262,10 +11440,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00982B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11276,6 +11464,11 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
@@ -11283,10 +11476,20 @@
       {
         "ex": "2026-12-16",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2026-12-16",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "00992B": [
+      {
+        "ex": "2026-12-16",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
       {
         "ex": "2026-12-16",
         "pay": null,
@@ -11446,12 +11649,19 @@
         "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
+    ],
+    "2247": [
+      {
+        "ex": "2026-12-30",
+        "pay": null,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+      }
     ]
   },
   "status": {
     "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL": {
       "ok": true,
-      "records": 53,
+      "records": 51,
       "keys": [
         "Date",
         "Code",
@@ -11500,7 +11710,7 @@
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily": {
       "ok": true,
-      "records": 5,
+      "records": 34,
       "keys": [
         "Date",
         "SecuritiesCompanyCode",
@@ -11545,7 +11755,7 @@
     },
     "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json": {
       "ok": true,
-      "records": 521,
+      "records": 522,
       "keys": [
         "證券代號",
         "證券簡稱",
@@ -11570,5 +11780,5 @@
       "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-14T12:04:59.483372+00:00"
+  "updated": "2026-12-15T11:52:59.771007+00:00"
 }
