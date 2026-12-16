@@ -3,6 +3,12 @@ on:
   push:
     paths:
       - 'scripts/paper_live.py'
+      - 'test_paper_live.py'
+      - '.github/workflows/paper-shadow.yml'
+  pull_request:
+    paths:
+      - 'scripts/paper_live.py'
+      - 'test_paper_live.py'
       - '.github/workflows/paper-shadow.yml'
   workflow_run:
     workflows: ['Official Taiwan quotes']
@@ -12,18 +18,46 @@ on:
     - cron: '30 12 * * 1-5'
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: paper-shadow
+  group: paper-shadow-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  observe:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest test_paper_live -v
+      - name: Read-only actual market snapshot diagnostic
+        run: |
+          python - <<'PY'
+          import json, datetime as dt
+          from pathlib import Path
+          from collections import Counter
+          from scripts.paper_live import eligible_quotes
+          snapshot=json.loads(Path('data/quotes.json').read_text())
+          today=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
+          clean=eligible_quotes(snapshot,today)
+          print('Eligible raw-close shadow rows by venue (not trades, not ordinary-stock classification):',dict(Counter(k[0] for k in clean)))
+          print('Tracked market snapshot is read-only')
+          PY
+  observe:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
