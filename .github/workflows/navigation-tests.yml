@@ -23,6 +23,10 @@ jobs:
       - run: python scripts/forward_model.py
       - run: python scripts/navigation_engine.py
       - run: node tests/listed-navigation.cjs
+      - name: Verify lossless current listed financial projection against archived data
+        run: |
+          python tests/test_listed_financial_projection.py
+          python scripts/listed_financial_projection.py --source data/fundamentals.json --output "$RUNNER_TEMP/listed-fundamentals.json"
       - name: Verify current official ordinary-share evidence against browser gate
         run: |
           python scripts/listed_universe.py --evidence "$RUNNER_TEMP/listed-ordinary-reference.json"
@@ -100,6 +104,8 @@ jobs:
         run: |
           python scripts/listed_universe.py --evidence "$RUNNER_TEMP/site/data/listed-ordinary-reference.json"
           node -e 'const fs=require("node:fs"); const r=JSON.parse(fs.readFileSync(process.argv[1])); if(!require("./scripts/listed-navigation-core.js").listedReference(r,new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())))process.exit(1); console.log("Staged current identities:",r.count)' "$RUNNER_TEMP/site/data/listed-ordinary-reference.json"
+      - name: Stage lossless current listed financial projection without changing archive
+        run: python scripts/listed_financial_projection.py --source "$RUNNER_TEMP/site/data/fundamentals.json" --output "$RUNNER_TEMP/site/data/listed-fundamentals.json"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/site
@@ -145,6 +151,9 @@ jobs:
           reference_path = 'data/listed-ordinary-reference.json'
           with open(os.path.join(os.environ['RUNNER_TEMP'],'site',reference_path),'rb') as f:
               expected_reference = hashlib.sha256(f.read()).hexdigest()
+          financial_path = 'data/listed-fundamentals.json'
+          with open(os.path.join(os.environ['RUNNER_TEMP'],'site',financial_path),'rb') as f:
+              expected_financial = hashlib.sha256(f.read()).hexdigest()
           for attempt in range(12):
               try:
                   def read(path):
@@ -154,9 +163,11 @@ jobs:
                   version = json.loads(read('release-version.json'))
                   actual = hashlib.sha256(read('index.html')).hexdigest()
                   actual_reference = hashlib.sha256(read(reference_path)).hexdigest()
-                  if version['sha'] == sha and version['index_sha256'] == expected == actual and actual_reference == expected_reference:
+                  actual_financial = hashlib.sha256(read(financial_path)).hexdigest()
+                  if version['sha'] == sha and version['index_sha256'] == expected == actual and actual_reference == expected_reference and actual_financial == expected_financial:
                       print('Public release verified:', sha)
                       print('Public listed reference SHA256 verified:', actual_reference)
+                      print('Public listed financial projection SHA256 verified:', actual_financial)
                       break
               except Exception as exc:
                   print(type(exc).__name__, str(exc))

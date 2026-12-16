@@ -58,7 +58,13 @@ def scenario(browser, case):
     if case=="insufficient":
         quote["rows"].append(dict(listed[0],code="9999",name="不在普通股主檔"))
         financials.append(dict(financials[0],code="9999"))
-    data={"quotes.json":quote,"fundamentals.json":{"normalized":financials},"paper-shadow.json":{"observations":[]},"listed-ordinary-reference.json":reference}
+    projection=dict(schema_version=1,scope="current_twse_normalized_projection_only",source_sha256="a"*64,normalized_sha256="b"*64,
+                    source_normalized_count=len(financials),listed_count=len(financials),excluded_count=0,normalized=financials)
+    if case=="missing-financial-projection": projection=None
+    elif case=="invalid-financial-projection": projection["listed_count"]+=1
+    data={"quotes.json":quote,"fundamentals.json":{"normalized":financials},"listed-fundamentals.json":projection,
+          "paper-shadow.json":{"observations":[]},"listed-ordinary-reference.json":reference}
+    requested=[]
     def route(r):
         u=urlsplit(r.request.url)
         if f"{u.scheme}://{u.netloc}"!=ORIGIN:
@@ -68,12 +74,20 @@ def scenario(browser, case):
             return r.fulfill(status=200,content_type="text/html" if path.endswith(".html") else "application/javascript",body=(ROOT/path).read_text(encoding="utf-8"))
         if path.startswith("data/"):
             name=path.split("/",1)[1]
+            requested.append(name)
             return r.fulfill(status=200,content_type="application/json",body=json.dumps(data.get(name,{}),ensure_ascii=False))
         return r.fulfill(status=404,body="fixture intentionally unavailable")
     context.route("**/*",route)
     page=context.new_page()
     page.goto(ORIGIN+"/",wait_until="domcontentloaded")
     page.get_by_text("一鍵智慧投資",exact=True).first.click(timeout=15000)
+    if case in ("missing-financial-projection","invalid-financial-projection"):
+        expect(page.locator(".daily-hero h3").first).to_have_text("資料不足・觀望",timeout=15000)
+        assert page.evaluate("['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1'].every(k=>localStorage.getItem(k)==='[]')")
+        assert "listed-fundamentals.json" in requested
+        print(f"393x873 mobile navigation {case}: fail closed, no holdings writes")
+        context.close()
+        return
     expect(page.get_by_role("heading",name="上市股票精選（最多5檔）")).to_be_visible(timeout=15000)
     money=page.get_by_placeholder("請輸入可用現金")
     money.fill("100000")
@@ -90,6 +104,7 @@ def scenario(browser, case):
         expect(status).to_have_text("暫時觀望",timeout=15000)
         expect(page.get_by_text("目前無符合條件標的，暫不建議投入。",exact=True)).to_be_visible()
         expect(page.locator(".daily-result-table tbody tr")).to_have_count(0)
+    assert "listed-fundamentals.json" in requested
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile body overflows viewport"
     assert page.evaluate("['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1'].every(k=>localStorage.getItem(k)==='[]')"), "personal holdings fixture modified"
     print(f"393x873 mobile navigation {case}: {expected} synthetic selections, no holdings writes")
@@ -98,6 +113,6 @@ def scenario(browser, case):
 if __name__=="__main__":
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
-        for case in ("healthy-listed","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage"):
+        for case in ("healthy-listed","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
             scenario(browser,case)
         browser.close()
