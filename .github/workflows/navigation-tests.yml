@@ -175,3 +175,26 @@ jobs:
           else:
               raise SystemExit('Public revision verification failed')
           PY
+
+  live-mobile:
+    # Check the deployed base before a PR can be accepted, and the exact new
+    # release immediately after deployment. Read-only job; no deployment token.
+    if: ${{ always() && ((github.event_name == 'pull_request' && needs.smoke.result == 'success') || (github.ref == 'refs/heads/main' && needs.deploy.result == 'success')) }}
+    needs: [smoke, deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install mobile browser test
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Verify real Pages in 393x873 touch viewport
+        env:
+          EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+        run: python tests/live-mobile.py --sha "$EXPECTED_SHA"
