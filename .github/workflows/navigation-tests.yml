@@ -2,15 +2,18 @@ name: Navigation tests
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: mobile-pages-release
+  group: mobile-pages-release-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    # Playwright 1.51 supports Ubuntu 24.04; avoid ubuntu-latest OS drift.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,6 +22,13 @@ jobs:
       - run: python scripts/intraday_quotes.py
       - run: python scripts/forward_model.py
       - run: python scripts/navigation_engine.py
+      - run: node tests/listed-navigation.cjs
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Android-size browser navigation (isolated fixtures)
+        run: python tests/listed-mobile.py
       - name: Check mobile inline JavaScript syntax
         run: |
           python - <<'PY'
@@ -54,7 +64,7 @@ jobs:
           print(f'Checked {len(parser.scripts)} inline scripts')
           PY
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: smoke
     runs-on: ubuntu-latest
     permissions:
