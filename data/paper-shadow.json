@@ -706,7 +706,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09989023051591661,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-16",
+        "close": 49.2,
+        "raw_price_return": -0.017964071856287345,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "6697",
@@ -718,7 +726,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09982788296041312,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-16",
+        "close": 63.8,
+        "raw_price_return": -0.0015649452269170805,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "5212",
@@ -730,7 +746,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09980430528375739,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-16",
+        "close": 52.0,
+        "raw_price_return": -0.07473309608540935,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "6811",
@@ -742,7 +766,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09960159362549792,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-16",
+        "close": 260.0,
+        "raw_price_return": -0.05797101449275366,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "6241",
@@ -754,6 +786,74 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09947643979057585,
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-16",
+        "close": 23.1,
+        "raw_price_return": 0.10000000000000009,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
+    },
+    {
+      "code": "4743",
+      "market": "TPEx",
+      "signal_date": "2026-12-16",
+      "recorded_at": "2026-12-16T11:20:05.921461+00:00",
+      "reference_close": 45.65,
+      "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09999999999999987,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "6643",
+      "market": "TPEx",
+      "signal_date": "2026-12-16",
+      "recorded_at": "2026-12-16T11:20:05.921468+00:00",
+      "reference_close": 321.0,
+      "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09931506849315075,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "5483",
+      "market": "TPEx",
+      "signal_date": "2026-12-16",
+      "recorded_at": "2026-12-16T11:20:05.921470+00:00",
+      "reference_close": 144.0,
+      "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.0992366412213741,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "5251",
+      "market": "TPEx",
+      "signal_date": "2026-12-16",
+      "recorded_at": "2026-12-16T11:20:05.921471+00:00",
+      "reference_close": 19.95,
+      "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09917355371900838,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "6708",
+      "market": "TPEx",
+      "signal_date": "2026-12-16",
+      "recorded_at": "2026-12-16T11:20:05.921473+00:00",
+      "reference_close": 55.5,
+      "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.0990099009900991,
       "status": "shadow_only_no_execution"
     }
   ]
