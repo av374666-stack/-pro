@@ -22,13 +22,23 @@ def scenario(browser, case):
         localStorage.setItem('zhifuClosed','[]');
         localStorage.setItem('zhifuSyncedTradesV1','[]');""")
     listed=[dict(code=str(1001+i),name="測試股票"+str(i),market="TWSE",close="100",previous_close="99",
-                 date=day,previous_date=previous,source=TW,previous_source=PRIOR) for i in range(35)]
+                 date=day,previous_date=previous,source=TW,previous_source=PRIOR) for i in range(700)]
     otc=[dict(x,market="TPEx",source=OTC,previous_source=OTC) for x in listed]
     financials=[dict(code=x["code"],market="TWSE",source_url=TW,as_of=previous,publication_date=previous,
                      publication_date_verified=True,ttm_eps=10,roe_pct=25,debt_pct=30,
                      operating_cash_flow=1000000,revenue_growth_pct=20,profit_growth_pct=20,
                      cash_dividend=5,industry_pe=15) for x in listed[:8]]
     quote={"rows":listed+otc,"status":{"TWSE":{"ok":True,"source":TW},"TPEx":{"ok":False,"cached":True}}}
+    def isin_for(code):
+        prefix="TW"+code.zfill(9)
+        digits="".join(str(ord(c)-55) if c.isalpha() else c for c in prefix)+"0"
+        total=sum((int(c)*(2 if i%2 else 1))//10+(int(c)*(2 if i%2 else 1))%10 for i,c in enumerate(reversed(digits)))
+        return prefix+str((-total)%10)
+    reference=dict(schema_version=1,source="https://isin.twse.com.tw/isin/e_C_public.jsp?strMode=2",
+                   retrieved_at=day+"T01:00:00+08:00",source_sha256="a"*64,scope="current_listed_ordinary_identity_only",
+                   historical_membership_verified=False,count=len(listed),
+                   securities=[dict(code=x["code"],name=x["name"],market="TWSE",security_type="ordinary",
+                                    cfi="ESVUFR",isin=isin_for(x["code"]),listed_on="2000-01-01") for x in listed])
     if case=="cached-listed":
         quote["status"]["TWSE"]={"ok":False,"cached":True}
     elif case=="wrong-venue":
@@ -37,7 +47,18 @@ def scenario(browser, case):
         for f in financials: f["source_url"]=OTC
     elif case=="insufficient":
         financials=financials[:2]
-    data={"quotes.json":quote,"fundamentals.json":{"normalized":financials},"paper-shadow.json":{"observations":[]}}
+    elif case=="missing-reference":
+        reference=None
+    elif case=="stale-reference":
+        reference["retrieved_at"]=(today-timedelta(days=5)).isoformat()+"T01:00:00+08:00"
+    elif case=="duplicate-reference":
+        reference["securities"][0]=reference["securities"][1]
+    elif case=="partial-coverage":
+        quote["rows"]=listed[:100]+otc
+    if case=="insufficient":
+        quote["rows"].append(dict(listed[0],code="9999",name="不在普通股主檔"))
+        financials.append(dict(financials[0],code="9999"))
+    data={"quotes.json":quote,"fundamentals.json":{"normalized":financials},"paper-shadow.json":{"observations":[]},"listed-ordinary-reference.json":reference}
     def route(r):
         u=urlsplit(r.request.url)
         if f"{u.scheme}://{u.netloc}"!=ORIGIN:
@@ -62,6 +83,7 @@ def scenario(browser, case):
     if expected:
         expect(status).to_have_text(f"規則精選 {expected} 檔",timeout=15000)
         expect(page.locator(".daily-result-table tbody tr")).to_have_count(expected)
+        assert "9999" not in page.locator(".daily-result-table").inner_text()
         expect(page.locator(".daily-budget-summary")).to_be_visible()
         assert page.locator(".daily-result-table").evaluate("(e)=>e.closest('div').scrollWidth>e.closest('div').clientWidth")
     else:
@@ -76,6 +98,6 @@ def scenario(browser, case):
 if __name__=="__main__":
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
-        for case in ("healthy-listed","cached-listed","wrong-venue","wrong-financial-venue","insufficient"):
+        for case in ("healthy-listed","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage"):
             scenario(browser,case)
         browser.close()

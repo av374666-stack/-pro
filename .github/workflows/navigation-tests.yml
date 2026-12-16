@@ -23,6 +23,10 @@ jobs:
       - run: python scripts/forward_model.py
       - run: python scripts/navigation_engine.py
       - run: node tests/listed-navigation.cjs
+      - name: Verify current official ordinary-share evidence against browser gate
+        run: |
+          python scripts/listed_universe.py --evidence "$RUNNER_TEMP/listed-ordinary-reference.json"
+          node -e 'const fs=require("node:fs"); const r=JSON.parse(fs.readFileSync(process.argv[1])); if(!require("./scripts/listed-navigation-core.js").listedReference(r,new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())))process.exit(1); console.log("Browser gate accepted official current identities:",r.count)' "$RUNNER_TEMP/listed-ordinary-reference.json"
       - name: Install browser test dependencies
         run: |
           python -m pip install playwright==1.51.0
@@ -92,6 +96,10 @@ jobs:
           index.write_bytes(original.replace(b'<meta charset="utf-8">', ('<meta charset="utf-8"><meta name="release-sha" content="'+sha+'">').encode(), 1))
           (p/"release-version.json").write_text(json.dumps({"sha":sha,"index_sha256":hashlib.sha256(index.read_bytes()).hexdigest()}))
           PY
+      - name: Add verified current TWSE identity reference to staged release
+        run: |
+          python scripts/listed_universe.py --evidence "$RUNNER_TEMP/site/data/listed-ordinary-reference.json"
+          node -e 'const fs=require("node:fs"); const r=JSON.parse(fs.readFileSync(process.argv[1])); if(!require("./scripts/listed-navigation-core.js").listedReference(r,new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())))process.exit(1); console.log("Staged current identities:",r.count)' "$RUNNER_TEMP/site/data/listed-ordinary-reference.json"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/site
@@ -134,6 +142,9 @@ jobs:
           base = os.environ['PAGE_URL'].rstrip('/') + '/'
           sha = os.environ['GITHUB_SHA']
           expected = hashlib.sha256(open(os.path.join(os.environ['RUNNER_TEMP'],'site','index.html'),'rb').read()).hexdigest()
+          reference_path = 'data/listed-ordinary-reference.json'
+          with open(os.path.join(os.environ['RUNNER_TEMP'],'site',reference_path),'rb') as f:
+              expected_reference = hashlib.sha256(f.read()).hexdigest()
           for attempt in range(12):
               try:
                   def read(path):
@@ -142,8 +153,10 @@ jobs:
                           return response.read()
                   version = json.loads(read('release-version.json'))
                   actual = hashlib.sha256(read('index.html')).hexdigest()
-                  if version['sha'] == sha and version['index_sha256'] == expected == actual:
+                  actual_reference = hashlib.sha256(read(reference_path)).hexdigest()
+                  if version['sha'] == sha and version['index_sha256'] == expected == actual and actual_reference == expected_reference:
                       print('Public release verified:', sha)
+                      print('Public listed reference SHA256 verified:', actual_reference)
                       break
               except Exception as exc:
                   print(type(exc).__name__, str(exc))
