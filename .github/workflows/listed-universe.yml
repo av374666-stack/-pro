@@ -1,0 +1,39 @@
+name: Listed ordinary reference validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/listed_universe.py'
+      - 'tests/test_listed_universe.py'
+      - '.github/workflows/listed-universe.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/listed_universe.py'
+      - 'tests/test_listed_universe.py'
+      - '.github/workflows/listed-universe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate classification and fail-closed schema
+        run: python tests/test_listed_universe.py
+      - name: Read official current ordinary-share identity reference
+        run: python scripts/listed_universe.py --evidence "$RUNNER_TEMP/listed-ordinary-evidence.json"
+      - name: Preserve read-only current reference evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: listed-ordinary-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/listed-ordinary-evidence.json
+          if-no-files-found: error
+          retention-days: 14
