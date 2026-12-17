@@ -52,6 +52,23 @@ jobs:
               fmt=lambda x:format(x,'.4%') if x is not None else 'insufficient'
               for h in r['research_horizons']:
                   print(f"| {h['trading_session_horizon']} | {h['independent_date_folds']} | {h['observed_raw_outcomes']} | {h['missing_or_changed_identity_outcomes']} | {fmt(h['raw_momentum_mae'])} | {fmt(h['zero_return_mae'])} |",file=f)
+              print("\n## Independent expanding-fold calibration (research only)",file=f)
+              print("| Trading sessions | OOS date folds | OOS raw outcomes | Calibrated MAE | Same-fold zero MAE | Same-fold momentum MAE | Uncertainty |",file=f)
+              print("|---|---|---|---|---|---|---|",file=f)
+              for h in r['research_horizons']:
+                  c=h['calibration_research']
+                  assert c['production_eligible'] is False and c['uncertainty_verified'] is False
+                  folds=c['fold_details']
+                  assert len(folds)==c['independent_oos_date_folds']
+                  assert sum(x['observed_count'] for x in folds)==c['oos_raw_outcomes']
+                  for x in folds:
+                      assert x['last_training_outcome_date']<=x['signal_date']<x['outcome_date']
+                      assert x['training_folds']>=c['minimum_mature_folds']
+                      assert x['training_raw_outcomes']>=c['minimum_training_raw_outcomes']
+                  for earlier,later in zip(folds,folds[1:]):
+                      assert earlier['outcome_date']<=later['signal_date']
+                  print(f"| {h['trading_session_horizon']} | {c['independent_oos_date_folds']} | {c['oos_raw_outcomes']} | {fmt(c['calibrated_mae'])} | {fmt(c['same_fold_zero_mae'])} | {fmt(c['same_fold_momentum_mae'])} | unverified |",file=f)
+              print("Calibration uses fixed, predeclared regularization and only matured prior folds. Empirical error radii are exploratory, not verified prediction intervals.",file=f)
               print("Not ordinary-stock membership, adjusted return, trade P&L, or production forecast evidence.",file=f)
           PY
       - uses: actions/upload-artifact@v4
