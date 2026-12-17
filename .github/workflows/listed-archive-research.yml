@@ -1,0 +1,62 @@
+name: Listed raw price research evidence
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/listed_archive_research.py
+      - .github/workflows/listed-archive-research.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/listed_archive_research.py
+      - .github/workflows/listed-archive-research.yml
+  workflow_run:
+    workflows: ['Backtest history archive']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: listed-raw-research-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+jobs:
+  evidence:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test strict dates, sources, and nonoverlapping research folds
+        run: python scripts/listed_archive_research.py --self-test
+      - name: Compute evidence from actual retained TWSE daily reports
+        run: |
+          python scripts/listed_archive_research.py --output "$RUNNER_TEMP/listed-raw-research.json"
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])/'listed-raw-research.json'
+          r=json.loads(p.read_text())
+          assert r['production_eligible'] is False and r['net_return_verified'] is False
+          assert r['verified_recent_report_count']>0
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f:
+              print("## TWSE research evidence only",file=f)
+              print(f"Actual retained reports: {r['verified_recent_report_count']}; raw rows: {r['verified_recent_raw_rows']}; latest contiguous weekday sessions: {r['latest_contiguous_weekday_sessions']}",file=f)
+              print("| Trading sessions | Independent folds | Observed raw outcomes | Missing outcomes | Momentum MAE | Zero baseline MAE |",file=f)
+              print("|---|---|---|---|---|---|",file=f)
+              fmt=lambda x:format(x,'.4%') if x is not None else 'insufficient'
+              for h in r['research_horizons']:
+                  print(f"| {h['trading_session_horizon']} | {h['independent_date_folds']} | {h['observed_raw_outcomes']} | {h['missing_or_changed_identity_outcomes']} | {fmt(h['raw_momentum_mae'])} | {fmt(h['zero_return_mae'])} |",file=f)
+              print("Not ordinary-stock membership, adjusted return, trade P&L, or production forecast evidence.",file=f)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: listed-raw-research-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/listed-raw-research.json
+          retention-days: 14
+          if-no-files-found: error
