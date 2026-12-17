@@ -41,8 +41,30 @@ def pending_days(start,today,state,market="twse"):
     days=[d for d in days if d.weekday()<5 and not (ROOT/market/(d.strftime("%Y%m%d")+".json")).exists()]
     return sorted(days,key=lambda d:(state.get(d.isoformat(),{}).get("attempted_at",""),d))
 
+def select_pending_days(start, today, state, market="twse", limit=30, recent_days=400):
+    """Backfill recent missing sessions and old gaps without touching existing files.
+    Recent window gets two-thirds of each bounded batch; remaining slots ensure
+    older historical records continue progressing. Attempted failures rotate
+    behind unattempted days, not permanently excluded.
+    """
+    if type(limit) is not int or limit < 1 or type(recent_days) is not int or recent_days < 1:
+        raise ValueError("Invalid archive queue limits")
+    pending = pending_days(start, today, state, market)
+    boundary = today - dt.timedelta(days=recent_days - 1)
+    recent = sorted((d for d in pending if d >= boundary),
+                    key=lambda d: (state.get(d.isoformat(), {}).get("attempted_at", ""), -d.toordinal()))
+    older = [d for d in pending if d < boundary]
+    recent_slots = max(1, (limit * 2 + 2) // 3)
+    selected = recent[:recent_slots] + older[:limit - recent_slots]
+    if len(selected) < limit:
+        used = set(selected)
+        selected.extend(d for d in recent + older if d not in used)
+    return selected[:limit]
+
 def main():
-    today=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
+    now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    # No unfinished same-day report is treated as missing history before evening.
+    today=now.date() if now.hour>=18 else now.date()-dt.timedelta(days=1)
     start=dt.date.fromisoformat(os.getenv("BACKTEST_START",str(today-dt.timedelta(days=3660))))
     limit=max(1,int(os.getenv("BACKTEST_BATCH","10")))
     ROOT.mkdir(parents=True,exist_ok=True)
@@ -51,7 +73,7 @@ def main():
     ledger=ROOT/(market+"-progress.json")
     state=json.loads(ledger.read_text()) if ledger.exists() else {}
     archived=failed=0
-    for day in pending_days(start,today,state,market)[:limit]:
+    for day in select_pending_days(start,today,state,market,limit):
         key=day.isoformat()
         record={"attempted_at":dt.datetime.now(dt.timezone.utc).isoformat(),"attempts":state.get(key,{}).get("attempts",0)+1}
         try:
