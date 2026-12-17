@@ -92,10 +92,60 @@ def contiguous_recent(reports):
 def same_name(segment, code, name):
     return all(code in rows and rows[code][0]==name for _,rows in segment)
 
-def evaluate(segment,horizon):
+# Predeclared research-only calibration. No hyperparameter selection on test data.
+CAL_MIN_FOLDS = 3
+CAL_MIN_ROWS = 300
+CAL_CLIP = 0.25
+CAL_RIDGE = 0.0025
+
+def clip_return(value):
+    return max(-CAL_CLIP,min(CAL_CLIP,value))
+
+def fit_prior_calibration(prior, signal_date, min_folds, min_rows):
+    # Each completed historical date fold has equal weight; never count thousands
+    # of correlated cross-sectional observations as independent time folds.
+    if any(f["outcome_date"] > signal_date for f in prior):
+        raise ValueError("Training outcome has not matured")
+    usable=[f for f in prior if f["rows"]]
+    count=sum(len(f["rows"]) for f in usable)
+    if len(usable)<min_folds or count<min_rows:
+        return None
+    per_fold=[]
+    for f in usable:
+        pairs=[(clip_return(x),clip_return(y)) for x,y in f["rows"]]
+        n=len(pairs)
+        per_fold.append((sum(x for x,_ in pairs)/n,
+                         sum(y for _,y in pairs)/n,
+                         sum(x*x for x,_ in pairs)/n,
+                         sum(x*y for x,y in pairs)/n))
+    mx,my,mxx,mxy=(sum(v[i] for v in per_fold)/len(per_fold) for i in range(4))
+    slope=(mxy-mx*my)/(max(0.,mxx-mx*mx)+CAL_RIDGE)
+    intercept=my-slope*mx
+    return {"intercept":intercept,"slope":slope,
+            "training_folds":len(usable),"training_raw_outcomes":count,
+            "last_training_outcome_date":max(f["outcome_date"] for f in usable).isoformat()}
+
+def calibrate(model, estimate):
+    return clip_return(model["intercept"]+model["slope"]*clip_return(estimate))
+
+def prior_error_radius(prior_residuals):
+    # Exploratory empirical residual bound, not a calibrated financial interval.
+    # Only earlier held-out date folds, never current fold residuals.
+    if len(prior_residuals)<3:
+        return None
+    fold_q=[]
+    for values in prior_residuals:
+        if not values:
+            continue
+        ordered=sorted(values)
+        fold_q.append(ordered[max(0,math.ceil(.90*len(ordered))-1)])
+    return max(fold_q) if len(fold_q)>=3 else None
+
+def evaluate(segment,horizon,*,min_calibration_folds=CAL_MIN_FOLDS,min_calibration_rows=CAL_MIN_ROWS):
     folds=[]
     candidates=observed=missing=top_selected=top_observed=0
     top_raw=[]
+    prior=[]; calibration_folds=[]; prior_residuals=[]
     for t in range(horizon,len(segment)-horizon,horizon+1):
         current=segment[t][1]
         earlier=segment[t-horizon][1]
@@ -108,6 +158,11 @@ def evaluate(segment,horizon):
         top={x[0] for x in [x for x in signals if x[3]>0][:5]}
         top_selected+=len(top)
         candidates+=len(signals)
+        # Train before reading this fold's future outcomes. The previous fold's
+        # label ends at most at today's close, while this target starts today.
+        model=fit_prior_calibration(prior,segment[t][0],min_calibration_folds,min_calibration_rows)
+        radius=prior_error_radius(prior_residuals) if model is not None else None
+        calibrated_errors=[]; interval_hits=0; training_pairs=[]
         abs_err=[]; zero_err=[]; top_out=[]
         exit_rows=segment[t+horizon][1]
         for code,name,close,estimate in signals:
@@ -118,6 +173,12 @@ def evaluate(segment,horizon):
             observed+=1
             abs_err.append(abs(actual-estimate))
             zero_err.append(abs(actual))
+            training_pairs.append((estimate,actual))
+            if model is not None:
+                err=abs(actual-calibrate(model,estimate))
+                calibrated_errors.append(err)
+                if radius is not None and err<=radius:
+                    interval_hits+=1
             if code in top:
                 top_observed+=1
                 top_out.append(actual)
@@ -130,7 +191,41 @@ def evaluate(segment,horizon):
                           "observed_count":len(abs_err),
                           "raw_momentum_mae":sum(abs_err)/len(abs_err),
                           "zero_return_mae":sum(zero_err)/len(zero_err)})
+        if calibrated_errors:
+            calibration_folds.append({
+                "signal_date":segment[t][0].isoformat(),
+                "outcome_date":segment[t+horizon][0].isoformat(),
+                **model,"candidate_count":len(signals),
+                "observed_count":len(calibrated_errors),
+                "missing_count":len(signals)-len(calibrated_errors),
+                "calibrated_mae":sum(calibrated_errors)/len(calibrated_errors),
+                "zero_mae":sum(zero_err)/len(zero_err),
+                "momentum_mae":sum(abs_err)/len(abs_err),
+                "past_oos_error_radius":radius,
+                "interval_observed_count":len(calibrated_errors) if radius is not None else 0,
+                "interval_hit_count":interval_hits})
+            prior_residuals.append(calibrated_errors)
+        # Label maturity is explicitly recorded; only use it in future folds.
+        if training_pairs:
+            prior.append({"outcome_date":segment[t+horizon][0],"rows":training_pairs})
     mean=lambda xs:sum(xs)/len(xs) if xs else None
+    interval_n=sum(f["interval_observed_count"] for f in calibration_folds)
+    interval_hits=sum(f["interval_hit_count"] for f in calibration_folds)
+    calibrated={
+        "method":"expanding_date_fold_ridge_calibration_v1",
+        "status":"research_oos_only" if calibration_folds else "insufficient_mature_training_folds",
+        "minimum_mature_folds":min_calibration_folds,"minimum_training_raw_outcomes":min_calibration_rows,
+        "training_clip":CAL_CLIP,"fixed_ridge":CAL_RIDGE,
+        "independent_oos_date_folds":len(calibration_folds),
+        "oos_raw_outcomes":sum(f["observed_count"] for f in calibration_folds),
+        "oos_missing":sum(f["missing_count"] for f in calibration_folds),
+        "calibrated_mae":mean([f["calibrated_mae"] for f in calibration_folds]),
+        "same_fold_zero_mae":mean([f["zero_mae"] for f in calibration_folds]),
+        "same_fold_momentum_mae":mean([f["momentum_mae"] for f in calibration_folds]),
+        "exploratory_interval_observations":interval_n,
+        "exploratory_interval_hit_rate":interval_hits/interval_n if interval_n else None,
+        "uncertainty_verified":False,"production_eligible":False,
+        "fold_details":calibration_folds}
     return {"trading_session_horizon":horizon,"independent_date_folds":len(folds),
             "past_only_candidates":candidates,"observed_raw_outcomes":observed,
             "missing_or_changed_identity_outcomes":missing,
@@ -139,7 +234,7 @@ def evaluate(segment,horizon):
             "top5_research_only_selected":top_selected,"top5_observed":top_observed,
             "top5_missing":top_selected-top_observed,
             "top5_equal_fold_mean_observed_raw_change":mean(top_raw),
-            "fold_details":folds,"production_eligible":False}
+            "fold_details":folds,"calibration_research":calibrated,"production_eligible":False}
 
 def analyze(archive, as_of):
     reports={}
@@ -162,7 +257,7 @@ def analyze(archive, as_of):
         except (KeyError,ValueError,TypeError,AttributeError,OSError,OverflowError) as exc:
             invalid.append({"file":path.name,"reason":type(exc).__name__})
     segment=contiguous_recent(reports)
-    return {"schema_version":1,"scope":"TWSE raw-close research, four-digit codes not ordinary-share classifications",
+    return {"schema_version":2,"scope":"TWSE raw-close research, four-digit codes not ordinary-share classifications",
             "as_of":as_of.isoformat(),"archived_file_count":len(names),"verified_recent_report_count":len(reports),
             "verified_recent_raw_rows":raw_count,"invalid_recent_reports":invalid,
             "latest_contiguous_weekday_sessions":len(segment),
@@ -198,7 +293,31 @@ def self_test():
     assert e["missing_or_changed_identity_outcomes"]==1 and e["top5_missing"]==1
     assert evaluate(segment,20)["raw_momentum_mae"] is None
     assert len(contiguous_recent({date(2026,12,11):{},date(2026,12,14):{},date(2026,12,16):{}}))==1
-    print("TWSE raw-price source, chronological-fold and missing-evidence tests passed")
+    # Independent per-horizon training and future perturbation regression.
+    synthetic=[(date(2026,11,1)+timedelta(days=i),
+                {"2330":("A",100+2*i),"2317":("B",100+i),
+                 "2454":("C",100+((i%3)-1)*3+i)}) for i in range(21)]
+    cal=evaluate(synthetic,1,min_calibration_rows=1)["calibration_research"]
+    assert cal["independent_oos_date_folds"]==7
+    assert cal["oos_raw_outcomes"]==21 and not cal["production_eligible"]
+    assert all(f["last_training_outcome_date"]<=f["signal_date"] for f in cal["fold_details"])
+    assert all(f["interval_observed_count"]==0 for f in cal["fold_details"][:3])
+    assert cal["exploratory_interval_observations"]==12
+    changed=[(d,dict(rows)) for d,rows in synthetic]
+    out_date=cal["fold_details"][0]["outcome_date"]
+    for d,rows in changed:
+        if d.isoformat()==out_date:
+            rows["2330"]=("A",900.)
+    new=evaluate(changed,1,min_calibration_rows=1)["calibration_research"]
+    for key in ("intercept","slope","training_folds","training_raw_outcomes","last_training_outcome_date"):
+        assert cal["fold_details"][0][key]==new["fold_details"][0][key],key
+    assert evaluate(synthetic,5,min_calibration_rows=1)["calibration_research"]["status"]=="insufficient_mature_training_folds"
+    assert evaluate(synthetic,126,min_calibration_rows=1)["calibration_research"]["calibrated_mae"] is None
+    try:
+        fit_prior_calibration([{"outcome_date":date(2026,12,17),"rows":[(.1,.2)]}],date(2026,12,16),1,1)
+    except ValueError: pass
+    else: raise AssertionError("Unmatured label accepted")
+    print("TWSE raw-price source, chronological-fold, calibration leakage and missing-evidence tests passed")
 
 def main():
     p=argparse.ArgumentParser()
@@ -212,6 +331,8 @@ def main():
     result=analyze(a.archive,a.as_of)
     summary={k:v for k,v in result.items() if k!="source_report_hashes"}
     summary["research_horizons"]=[{k:v for k,v in item.items() if k!="fold_details"} for item in summary["research_horizons"]]
+    for h in summary["research_horizons"]:
+        h["calibration_research"]={k:v for k,v in h["calibration_research"].items() if k!="fold_details"}
     print(json.dumps(summary,ensure_ascii=False,indent=2,allow_nan=False))
     if a.output:
         a.output.write_text(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
