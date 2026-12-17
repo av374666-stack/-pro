@@ -1,0 +1,92 @@
+name: Official listed identity archive
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/listed_identity_archive.py'
+      - 'scripts/listed_universe.py'
+      - '.github/workflows/listed-identity-archive.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/listed_identity_archive.py'
+      - 'scripts/listed_universe.py'
+      - '.github/workflows/listed-identity-archive.yml'
+  schedule:
+    - cron: '20 7 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: listed-identity-archive-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate append-only gzip and exact observation date
+        run: python scripts/listed_identity_archive.py --self-test
+      - name: Fetch and verify actual current TWSE identity
+        run: |
+          python scripts/listed_identity_archive.py --capture "$RUNNER_TEMP/observed-twse-identity.json"
+          python scripts/listed_identity_archive.py --input "$RUNNER_TEMP/observed-twse-identity.json" --archive "$RUNNER_TEMP/identity-roundtrip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: listed-identity-observation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/observed-twse-identity.json
+          if-no-files-found: error
+          retention-days: 14
+  archive:
+    needs: evidence
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: listed-identity-observation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verified-identity
+      - name: Append one dated snapshot, never overwrite historical evidence
+        run: |
+          set -euo pipefail
+          python scripts/listed_identity_archive.py --input "$RUNNER_TEMP/verified-identity/observed-twse-identity.json" --archive data/backtest/identity/twse
+          git add -- data/backtest/identity/twse/
+          if git diff --cached --quiet; then
+            echo "Existing dated observation preserved; no new commit."
+            exit 0
+          fi
+          python - <<'PY'
+          import re,subprocess
+          changes=subprocess.check_output(["git","diff","--cached","--name-status","-z"]).decode().split("\0")
+          assert len(changes)==3 and changes[0]=="A" and not changes[-1]
+          assert re.fullmatch(r"data/backtest/identity/twse/[0-9]{4}/[0-9]{8}\.json\.gz",changes[1])
+          print("Verified single append-only path:",changes[1])
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Archive observed official listed ordinary-share identity'
+          for attempt in 1 2; do
+            if git push origin HEAD:main; then exit 0; fi
+            if [ "$attempt" = 2 ]; then exit 1; fi
+            git fetch origin main
+            if ! git rebase origin/main; then
+              git rebase --abort || true
+              exit 1
+            fi
+          done
