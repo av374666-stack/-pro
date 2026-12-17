@@ -1,0 +1,88 @@
+"""Read-only real Pages verification in Android-sized Chromium, not Android hardware.
+
+Only the isolated browser's dummy cash is used. Never substitute market fixtures,
+submit a trade, request notification permission, or access a user's storage.
+"""
+import argparse
+from decimal import Decimal
+import hashlib
+import re
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright, expect
+
+BASE = "https://av374666-stack.github.io/-pro/"
+KEYS = ("zhifuHoldings", "zhifuClosed", "zhifuSyncedTradesV1", "daily-execution-ledger-v1")
+CAPITAL = Decimal("100000")
+
+def verify(browser, sha):
+    assert re.fullmatch(r"[0-9a-f]{40}", sha), "expected full revision"
+    context = browser.new_context(viewport={"width":393,"height":873}, is_mobile=True,
+        has_touch=True, device_scale_factor=2.75, timezone_id="Asia/Taipei",
+        service_workers="block", extra_http_headers={"Cache-Control":"no-cache"})
+    try:
+        version = context.request.get(BASE+"release-version.json?release="+sha, timeout=30000)
+        assert version.ok, "release manifest unavailable"
+        manifest = version.json()
+        assert manifest["sha"] == sha, "public release does not match expected SHA"
+        context.add_init_script("""if (location.origin === 'https://av374666-stack.github.io') {
+          for (const key of ['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1','daily-execution-ledger-v1'])
+            if (localStorage.getItem(key) === null) localStorage.setItem(key,'[]');
+        }""")
+        page = context.new_page()
+        responses = {}
+        def record(response):
+            u = urlsplit(response.url)
+            if u.netloc == "av374666-stack.github.io" and u.path.startswith("/-pro/data/"):
+                responses[u.path.rsplit("/",1)[-1]] = response.status
+        page.on("response", record)
+        response = page.goto(BASE+"index.html?release="+sha, wait_until="domcontentloaded", timeout=60000)
+        assert response and response.ok, "public homepage unavailable"
+        assert hashlib.sha256(response.body()).hexdigest() == manifest["index_sha256"], "homepage hash mismatch"
+        expect(page.locator('meta[name="release-sha"]')).to_have_attribute("content",sha)
+        before = page.evaluate("(keys)=>keys.map(k=>localStorage.getItem(k))", list(KEYS))
+        page.get_by_text("一鍵智慧投資",exact=True).first.click(timeout=30000)
+        heading = page.get_by_role("heading",name="上市股票精選（最多5檔）")
+        expect(heading).to_be_visible(timeout=60000)
+        money = page.get_by_placeholder("請輸入可用現金")
+        money.fill(str(CAPITAL))
+        money.press("Tab")
+        budget = page.locator(".daily-budget-summary")
+        expect(budget).to_be_visible(timeout=60000)
+        expect(money).to_have_value("100,000")
+        expect(page.get_by_text("10萬",exact=True).first).to_be_visible()
+        status = page.locator(".daily-hero h3").first.inner_text()
+        count = page.locator(".daily-result-table tbody tr").count()
+        assert 0 <= count <= 5, "too many selections"
+        if count == 0:
+            assert status == "暫時觀望", "zero selections not safely labeled"
+            expect(page.get_by_text("目前無符合條件標的，暫不建議投入。",exact=True)).to_be_visible()
+        else:
+            assert status == f"規則精選 {count} 檔", "selection mismatch"
+        def amount(label):
+            value = budget.locator("div").filter(has=page.get_by_text(label,exact=True)).locator("strong").inner_text()
+            return Decimal(value.replace(",","").replace("元","").strip())
+        invested, remaining = amount("建議投入"), amount("剩餘現金")
+        assert Decimal(0) <= invested <= CAPITAL*Decimal("0.75"), "budget risk limit"
+        assert remaining >= 0 and abs(invested+remaining-CAPITAL) <= Decimal("0.02"), "budget not conserved"
+        if count == 0:
+            assert invested == 0 and remaining == CAPITAL, "unqualified investment"
+        for name in ("quotes.json","listed-ordinary-reference.json","listed-fundamentals.json"):
+            assert responses.get(name) == 200, f"real public data not loaded: {name}"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile viewport overflow"
+        assert page.evaluate("(keys)=>keys.map(k=>localStorage.getItem(k))",list(KEYS)) == before, "holdings or trade history changed"
+        end = context.request.get(BASE+"release-version.json?release="+sha, timeout=30000)
+        assert end.ok and end.json() == manifest, "release changed during verification"
+        print(f"PASS public mobile 393x873 SHA={sha} selections={count} test_cash={CAPITAL} invested={invested} remaining={remaining}; real Pages files=200; isolated holdings/history unchanged")
+    finally:
+        context.close()
+
+if __name__ == "__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--sha",required=True)
+    args=parser.parse_args()
+    with sync_playwright() as p:
+        browser=p.chromium.launch(headless=True)
+        try:
+            verify(browser,args.sha)
+        finally:
+            browser.close()
