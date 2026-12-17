@@ -5,20 +5,57 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  # GitHub's bot data commits do not start ordinary push-triggered jobs.
+  # Wake up only after a trusted official main-branch data workflow completes.
+  workflow_run:
+    workflows: ['Official market indices', 'Official Taiwan quotes', 'Official financial disclosures', 'Dividend calendar', 'Backtest history archive', 'Yield history', 'ETF annual yield', 'Paper shadow live']
+    types: [completed]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
   group: mobile-pages-release-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
 jobs:
+  resolve:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+      needed: ${{ steps.pin.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
+          persist-credentials: false
+      - id: pin
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+          needed=true
+          if [ "$EVENT_NAME" = workflow_run ]; then
+            published="$(python scripts/release_evidence.py --public-sha || true)"
+            if [ "$published" = "$sha" ]; then needed=false; fi
+          fi
+          printf 'needed=%s\n' "$needed" >> "$GITHUB_OUTPUT"
+          echo "Pinned revision: $sha; release needed: $needed"
   smoke:
+    needs: resolve
+    if: needs.resolve.outputs.needed == 'true'
     # Playwright 1.51 supports Ubuntu 24.04; avoid ubuntu-latest OS drift.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python scripts/release_evidence.py --self-test
       - run: python scripts/intraday_quotes.py
       - run: python scripts/forward_model.py
       - run: python scripts/navigation_engine.py
@@ -73,7 +110,7 @@ jobs:
           PY
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: smoke
+    needs: [resolve, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -83,18 +120,23 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      RELEASE_SHA: ${{ needs.resolve.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
       - uses: actions/configure-pages@v5
       - name: Prepare exact tested revision
         run: |
           mkdir -p "$RUNNER_TEMP/site"
-          git archive "$GITHUB_SHA" | tar -x -C "$RUNNER_TEMP/site"
+          git archive "$RELEASE_SHA" | tar -x -C "$RUNNER_TEMP/site"
           rm -rf "$RUNNER_TEMP/site/.github"
           python - <<'PY'
           import json, os, pathlib, hashlib
           p = pathlib.Path(os.environ["RUNNER_TEMP"])/"site"
-          sha = os.environ["GITHUB_SHA"]
+          sha = os.environ["RELEASE_SHA"]
           index = p/"index.html"
           original = index.read_bytes()
           index.write_bytes(original.replace(b'<meta charset="utf-8">', ('<meta charset="utf-8"><meta name="release-sha" content="'+sha+'">').encode(), 1))
@@ -146,7 +188,7 @@ jobs:
           python - <<'PY'
           import os, json, hashlib, time, urllib.request
           base = os.environ['PAGE_URL'].rstrip('/') + '/'
-          sha = os.environ['GITHUB_SHA']
+          sha = os.environ['RELEASE_SHA']
           expected = hashlib.sha256(open(os.path.join(os.environ['RUNNER_TEMP'],'site','index.html'),'rb').read()).hexdigest()
           reference_path = 'data/listed-ordinary-reference.json'
           with open(os.path.join(os.environ['RUNNER_TEMP'],'site',reference_path),'rb') as f:
@@ -180,13 +222,16 @@ jobs:
     # Check the deployed base before a PR can be accepted, and the exact new
     # release immediately after deployment. Read-only job; no deployment token.
     if: ${{ always() && ((github.event_name == 'pull_request' && needs.smoke.result == 'success') || (github.ref == 'refs/heads/main' && needs.deploy.result == 'success')) }}
-    needs: [smoke, deploy]
+    needs: [resolve, smoke, deploy]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -196,5 +241,16 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Verify real Pages in 393x873 touch viewport
         env:
-          EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
-        run: python tests/live-mobile.py --sha "$EXPECTED_SHA"
+          CANDIDATE_BASE: ${{ github.event.pull_request.base.sha }}
+          RELEASE_SHA: ${{ needs.resolve.outputs.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            EXPECTED_SHA="$(python scripts/release_evidence.py --base "$CANDIDATE_BASE")"
+            echo "Verified published ancestor $EXPECTED_SHA against PR base $CANDIDATE_BASE"
+          else
+            EXPECTED_SHA="$RELEASE_SHA"
+          fi
+          unset GH_TOKEN
+          python tests/live-mobile.py --sha "$EXPECTED_SHA"
