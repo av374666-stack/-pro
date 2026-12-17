@@ -10,13 +10,19 @@ import os
 import re
 import sys
 import time
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
 HASH = re.compile(r"^[0-9a-f]{64}$")
 REPOSITORY = "av374666-stack/-pro"
 PUBLIC = "https://av374666-stack.github.io/-pro/release-version.json"
 MAX_BYTES = 8_000_000
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError('Unexpected release evidence redirect')
+
+OPENER = build_opener(NoRedirect())
 
 def manifest_sha(manifest):
     if not isinstance(manifest, dict) or not isinstance(manifest.get("sha"), str) or not SHA.fullmatch(manifest["sha"]):
@@ -55,7 +61,7 @@ def read_json(url, headers=None):
     for attempt in range(3):
         try:
             req = Request(url, headers={"Cache-Control":"no-cache", **(headers or {})})
-            with urlopen(req, timeout=25) as response:
+            with OPENER.open(req, timeout=25) as response:
                 if response.geturl() != url:
                     raise ValueError("Unexpected release evidence redirect")
                 data = response.read(MAX_BYTES + 1)
@@ -67,18 +73,45 @@ def read_json(url, headers=None):
                 raise
             time.sleep(3*(attempt+1))
 
-def current_public():
-    return read_json(PUBLIC)
+def api_headers(token):
+    return {"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json"}
+
+def current_public(hint, token=""):
+    if not isinstance(hint,str) or not SHA.fullmatch(hint):
+        raise ValueError("A full revision cache key is required")
+    # Match the cache-busting request used by existing successful mobile tests.
+    # A cache key is a hint only: the returned manifest determines actual SHA.
+    try:
+        return read_json(PUBLIC+"?release="+hint)
+    except Exception:
+        if not token:
+            raise
+    # Recover a recent known publication hint from successful main workflow runs.
+    # Never equate a run's head SHA with the site's current identity.
+    endpoint=f"https://api.github.com/repos/{REPOSITORY}/actions/workflows/navigation-tests.yml/runs?branch=main&status=success&per_page=10"
+    history=read_json(endpoint,api_headers(token))
+    used={hint}
+    for run in history.get("workflow_runs",[])[:10]:
+        sha=run.get("head_sha","")
+        if not SHA.fullmatch(sha) or sha in used:
+            continue
+        used.add(sha)
+        try:
+            return read_json(PUBLIC+"?release="+sha)
+        except Exception:
+            if len(used)>=4:
+                break
+    raise ValueError("Public release manifest unavailable after bounded cache-key recovery")
 
 def check(base, token):
-    manifest = current_public()
+    manifest = current_public(base,token)
     live = manifest_sha(manifest)
     if live == base:
         return live
     if not SHA.fullmatch(base) or not token:
         raise ValueError("Missing authenticated comparison prerequisites")
     url = f"https://api.github.com/repos/{REPOSITORY}/compare/{live}...{base}"
-    comparison = read_json(url, {"Authorization": "Bearer "+token, "Accept":"application/vnd.github+json"})
+    comparison = read_json(url, api_headers(token))
     return checked_public_base(manifest, base, comparison)
 
 def self_test():
@@ -105,13 +138,13 @@ def self_test():
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--base")
-    p.add_argument("--public-sha",action="store_true")
+    p.add_argument("--public-sha",metavar="REVISION_HINT")
     p.add_argument("--self-test",action="store_true")
     a=p.parse_args()
     if a.self_test:
         self_test()
     elif a.public_sha:
-        print(manifest_sha(current_public()))
+        print(manifest_sha(current_public(a.public_sha,os.environ.get("GH_TOKEN",""))))
     elif a.base:
         print(check(a.base,os.environ.get("GH_TOKEN","")))
     else:
