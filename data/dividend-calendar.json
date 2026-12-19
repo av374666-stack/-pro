@@ -7818,6 +7818,18 @@
         "pay_candidates": [],
         "conflict": false
       }
+    ],
+    "2454": [
+      {
+        "ex": "2027-01-05",
+        "pay": null,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL",
+        "sources": [
+          "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+        ],
+        "pay_candidates": [],
+        "conflict": false
+      }
     ]
   },
   "evidence": {
@@ -11889,12 +11901,19 @@
         "pay": null,
         "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
       }
+    ],
+    "2454": [
+      {
+        "ex": "2027-01-05",
+        "pay": null,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+      }
     ]
   },
   "status": {
     "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL": {
       "ok": true,
-      "records": 50,
+      "records": 51,
       "keys": [
         "Date",
         "Code",
@@ -11943,7 +11962,7 @@
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily": {
       "ok": true,
-      "records": 7,
+      "records": 5,
       "keys": [
         "Date",
         "SecuritiesCompanyCode",
@@ -12013,5 +12032,5 @@
       "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-18T10:55:28.600809+00:00"
+  "updated": "2026-12-19T10:45:27.651320+00:00"
 }
