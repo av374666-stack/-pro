@@ -152,6 +152,38 @@ def scenario(browser, case):
             assert b["buy"]>=b["shares"]*100*1.002+20-1e-7
         empty=page.evaluate("dailyScenario(100,10,15,0,true)")
         assert empty["batches"]==[] and empty["buy"]==0 and empty["loss"]==0
+        paper=page.evaluate("""() => {
+          const model=dailyScenario(100,10,15,100000,true);
+          let p=dailyPaperCreate('2026-12-21',100000,[{code:'2330',label:'測試',short:true,model}],.002);
+          const step=(day,close,eligible=true,hour='06')=>{
+            const row={code:'2330',date:day,market:'TWSE',close};
+            return dailyPaperAdvance(p,{TWSE:{ready:true,date:day,rows:[row],up:10,down:1}},eligible?[{x:row,v:{ttm_eps:10,industry_pe:15}}]:[],Date.parse(day+'T'+hour+':00:00Z'));
+          };
+          if(step('2026-12-21',99)!==p||step('2026-12-22',99,true,'05')!==p)throw Error('same-day/pre-close fill');
+          p=step('2026-12-22',100);const a=dailyPaperReplay(p);
+          if(step('2026-12-22',99)!==p)throw Error('duplicate day');
+          p=step('2026-12-23',99,false);const b=dailyPaperReplay(p);
+          p=step('2026-12-24',99);const c=dailyPaperReplay(p);
+          p=step('2026-12-25',109);const d=dailyPaperReplay(p);
+          let bad=false;try{dailyPaperReplay({...p,observations:[...p.observations,p.observations[0]]})}catch(e){bad=true}
+          return {a,b,c,d,bad};
+        }""")
+        assert len(paper["a"]["events"])==1 and paper["a"]["reserved"]>0
+        assert len(paper["b"]["events"])==1 and paper["b"]["positions"][0]["batches"][1]["state"]=="pending"
+        assert len(paper["c"]["events"])==2 and paper["c"]["reserved"]==0
+        assert len(paper["d"]["events"])==4 and paper["d"]["net"]>0 and not paper["d"]["active"]
+        assert abs(paper["d"]["cash"]-100000-paper["d"]["realized"])<1e-6 and paper["bad"]
+        picks.nth(0).check()
+        page.get_by_role("button",name="開始虛擬實戰",exact=True).click()
+        expect(page.get_by_role("button",name="已建立虛擬實戰",exact=True)).to_be_disabled()
+        assert page.evaluate("JSON.parse(localStorage.getItem('daily-paper-closing-v1')).capital")==200000
+        assert page.evaluate("dailyPaperReplay(JSON.parse(localStorage.getItem('daily-paper-closing-v1'))).events.length")==0
+        page.reload(wait_until="domcontentloaded")
+        if page.get_by_text("分批虛擬實戰",exact=True).count()==0:
+            page.get_by_text("一鍵智慧投資",exact=True).first.click(timeout=15000)
+        expect(page.get_by_text("分批虛擬實戰",exact=True)).to_be_visible()
+        assert page.evaluate("JSON.parse(localStorage.getItem('daily-paper-closing-v1')).capital")==200000
+
     assert "listed-fundamentals.json" in requested
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile body overflows viewport"
     assert page.evaluate("['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1'].every(k=>localStorage.getItem(k)==='[]')"), "personal holdings fixture modified"
