@@ -111,11 +111,20 @@ def scenario(browser, case):
         first=amount("建議投入")
         assert 0<first<=15000 and abs(first+amount("剩餘現金")-100000)<.02
         assert 0<amount("新增部位停損情境")<=1000
+        plans=page.locator(".daily-batch-plan")
+        expect(plans).to_be_visible()
+        expect(plans.locator(".daily-batch-card")).to_have_count(1)
+        rows=plans.locator(".daily-batch-row")
+        assert rows.count() in (1,2)
+        sums=rows.evaluate_all("(rs)=>rs.reduce((a,r)=>[a[0]+Number(r.dataset.reserve),a[1]+Number(r.dataset.loss)], [0,0])")
+        assert abs(sums[0]-first)<.02 and abs(sums[1]-amount("新增部位停損情境"))<.02
         picks.nth(1).check()
+        expect(plans.locator(".daily-batch-card")).to_have_count(2)
         assert first<amount("建議投入")<=30000
         picks.nth(0).uncheck()
         assert 0<amount("建議投入")<=15000
         picks.nth(1).uncheck()
+        expect(plans).to_be_hidden()
         assert amount("建議投入")==0 and amount("剩餘現金")==100000
         picks.nth(0).check()
         money.fill("200000")
@@ -132,6 +141,17 @@ def scenario(browser, case):
         expect(status).to_have_text("暫時觀望",timeout=15000)
         expect(page.get_by_text("目前無符合條件標的，暫不建議投入。",exact=True)).to_be_visible()
         expect(page.locator(".daily-result-table tbody tr")).to_have_count(0)
+    if case=="healthy-listed":
+        model=page.evaluate("dailyScenario(100,10,15,100000,true)")
+        assert len(model["batches"])==2 and model["batches"][1]["limit"]<model["batches"][0]["limit"]
+        assert sum(b["shares"] for b in model["batches"])==model["shares"]
+        assert abs(sum(b["buy"] for b in model["batches"])-model["buy"])<1e-7
+        assert abs(sum(b["loss"] for b in model["batches"])-model["loss"])<1e-7
+        assert 0<model["buy"]<=15000 and 0<model["loss"]<=1000
+        for b in model["batches"]:
+            assert b["buy"]>=b["shares"]*100*1.002+20-1e-7
+        empty=page.evaluate("dailyScenario(100,10,15,0,true)")
+        assert empty["batches"]==[] and empty["buy"]==0 and empty["loss"]==0
     assert "listed-fundamentals.json" in requested
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile body overflows viewport"
     assert page.evaluate("['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1'].every(k=>localStorage.getItem(k)==='[]')"), "personal holdings fixture modified"
