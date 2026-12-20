@@ -173,6 +173,56 @@ def scenario(browser, case):
         assert len(paper["c"]["events"])==2 and paper["c"]["reserved"]==0
         assert len(paper["d"]["events"])==4 and paper["d"]["net"]>0 and not paper["d"]["active"]
         assert abs(paper["d"]["cash"]-100000-paper["d"]["realized"])<1e-6 and paper["bad"]
+        # Authorized-price transport is exercised with a fake socket, never a real credential.
+        result=page.evaluate("""() => {
+          const now=Date.parse('2026-12-21T02:00:00Z');
+          const rows={symbol:'2330',type:'EQUITY',exchange:'TWSE',market:'TSE',price:100,size:1,time:(now-1000)*1000,serial:1};
+          const msg={event:'data',channel:'trades',data:rows};
+          const trade=dailyFugleTrade(msg,['2330'],now);
+          if(!trade)return false;
+          for(const bad of [
+             {...rows,time:(now-61000)*1000},{...rows,time:(now+1000)*1000},
+             {...rows,market:'OTC'},{...rows,isTrial:true},{...rows,isLimitDownHalt:true},
+             {...rows,size:0},{...rows,symbol:'9999'},{...rows,price:'100'}]){
+            if(dailyFugleTrade({...msg,data:bad},['2330'],now))return false;
+          }
+          if(dailyFugleTrade(msg,['2330'],now,trade))return false;
+          if(dailyFugleTrade(msg,['2330'],Date.parse('2026-12-21T06:00:00Z')))return false;
+          const model=dailyScenario(100,10,15,100000,true);
+          const plan=dailyPaperCreate('2026-12-18',100000,[{code:'2330',label:'測試',short:true,model}],.002);
+          const p=dailyPaperReplay(plan).positions[0];
+          const next={...p,batches:p.batches.map((b,i)=>i===0?{...b,state:'open',buyDay:'2026-12-18'}:b)};
+          return dailyIntradayCondition(plan,p,trade,true).key==='first'&&dailyIntradayCondition(plan,p,trade,false).key==='wait'&&
+            dailyIntradayCondition(plan,next,{...trade,price:99},true).key==='second'&&
+            dailyIntradayCondition(plan,next,{...trade,price:90},true).key==='stop'&&
+            dailyIntradayCondition(plan,next,{...trade,price:110},true).key==='target';
+        }""")
+        assert result
+        page.evaluate("""() => {
+          window.__savedClock=Date.now;window.__testNow=Date.parse('2026-12-21T02:00:00Z');Date.now=()=>window.__testNow;
+          window.__savedSocket=window.WebSocket;
+          window.WebSocket=class {constructor(url){this.url=url;this.sent=[];window.__fakeFeed=this;queueMicrotask(()=>this.onopen?.())}
+            send(s){this.sent.push(JSON.parse(s))} close(){this.closed=true;this.onclose?.()}
+            emit(msg){this.onmessage?.({data:JSON.stringify(msg)})}};
+        }""")
+        page.get_by_text("盤中行情與買點提醒",exact=True).click()
+        page.get_by_label("富果行情 API 金鑰（僅本次頁面）").fill("synthetic_only_do_not_persist")
+        page.get_by_role("button",name="連接盤中行情",exact=True).click()
+        assert page.evaluate("window.__fakeFeed.url==='wss://api.fugle.tw/marketdata/v1.0/stock/streaming'")
+        assert page.evaluate("window.__fakeFeed.sent[0].event==='auth'")
+        assert page.get_by_label("富果行情 API 金鑰（僅本次頁面）").input_value()==""
+        page.evaluate("window.__fakeFeed.emit({event:'authenticated'})")
+        assert page.evaluate("window.__fakeFeed.sent[1].data.symbol==='2330'")
+        event="({event:'data',channel:'trades',data:{symbol:'2330',type:'EQUITY',exchange:'TWSE',market:'TSE',price:100,size:1,time:(window.__testNow-1000)*1000,serial:1}})"
+        page.evaluate("window.__fakeFeed.emit("+event+")")
+        expect(page.locator(".daily-live-row")).to_contain_text("100 元")
+        expect(page.locator(".daily-live-status")).to_contain_text("新鮮成交行情")
+        page.evaluate("window.__fakeFeed.emit({..."+event+",data:{..."+event+".data,isTrial:true}})")
+        expect(page.locator(".daily-live-row")).to_contain_text("等待有效新鮮成交")
+        assert page.evaluate("!JSON.stringify(localStorage).includes('synthetic_only_do_not_persist')&&!JSON.stringify(sessionStorage).includes('synthetic_only_do_not_persist')")
+        page.get_by_role("button",name="停止行情連線",exact=True).click()
+        assert page.evaluate("window.__fakeFeed.closed===true")
+        page.evaluate("Date.now=window.__savedClock;window.WebSocket=window.__savedSocket")
         picks.nth(0).check()
         page.get_by_role("button",name="開始虛擬實戰",exact=True).click()
         expect(page.get_by_role("button",name="已建立虛擬實戰",exact=True)).to_be_disabled()
