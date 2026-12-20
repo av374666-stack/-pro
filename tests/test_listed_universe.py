@@ -32,8 +32,16 @@ class TestUniverse(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"incomplete"):
                 parse_current_universe(page,DAY,2)
     def test_future_listing(self):
-        with self.assertRaisesRegex(ValueError,"Future"):
-            parse_current_universe(table(row(listed="2026/12/18")),DAY,1)
+        upcoming=row("2801","TW0002801008",listed="2026/12/18")
+        # Current identity gate may see announced future listings; never admit them.
+        self.assertEqual([x["code"] for x in parse_current_universe(table(row(),upcoming),DAY,1)],["2330"])
+        with self.assertRaisesRegex(ValueError,"incomplete"):
+            parse_current_universe(table(upcoming),DAY,1)
+        with self.assertRaisesRegex(ValueError,"incomplete"):
+            parse_current_universe(table(row(),upcoming),DAY,2)
+        with self.assertRaisesRegex(ValueError,"Duplicate"):
+            parse_current_universe(table(row(),upcoming,upcoming),DAY,1)
+        self.assertEqual([x["code"] for x in parse_current_universe(table(row(),upcoming),date(2026,12,18),2)],["2330","2801"])
     def test_date_schema(self):
         with self.assertRaisesRegex(ValueError,"Malformed"):
             parse_current_universe(table(row(listed="2026/02/30")),DAY,1)
