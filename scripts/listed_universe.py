@@ -63,6 +63,8 @@ def parse_current_universe(html, retrieved_on, minimum_rows=MINIMUM_ROWS):
     parser.feed(html)
     securities = {}
     identities = set()
+    seen_codes = set()
+    future_count = 0
     for row in parser.rows:
         if len(row) < 6:
             continue
@@ -76,16 +78,22 @@ def parse_current_universe(html, retrieved_on, minimum_rows=MINIMUM_ROWS):
             listed_on = datetime.strptime(listed, "%Y/%m/%d").date()
         except ValueError as exc:
             raise ValueError("Malformed listed date") from exc
-        if listed_on > retrieved_on:
-            raise ValueError("Future listing date")
         code, name = match.groups()
-        if code in securities or isin in identities:
+        if code in seen_codes or isin in identities:
             raise ValueError("Duplicate ordinary-share identity")
+        seen_codes.add(code)
         identities.add(isin)
+        # TWSE may publish upcoming listings ahead of their effective date.
+        # Retain strict identity validation, but never admit them to the current universe.
+        if listed_on > retrieved_on:
+            future_count += 1
+            continue
         securities[code] = {"code":code, "name":name, "isin":isin, "listed_on":listed_on.isoformat(),
                             "market":"TWSE", "security_type":"ordinary", "cfi":cfi, "industry":industry}
     if len(securities) < minimum_rows:
         raise ValueError(f"Ordinary-share reference page incomplete: {len(securities)} accepted records")
+    if future_count:
+        print(f"Excluded {future_count} not-yet-listed ordinary shares")
     return [securities[k] for k in sorted(securities)]
 
 def decode_html(payload, charset=None):
@@ -120,18 +128,49 @@ def fetch_reference():
             time.sleep(3*(attempt+1))
 
 def verify_live():
-    retrieved = datetime.now(TZ)
     payload,html = fetch_reference()
+    retrieved = datetime.now(TZ)
     securities=parse_current_universe(html,retrieved.date())
     return {"schema_version":1, "source":SOURCE, "retrieved_at":retrieved.isoformat(timespec="seconds"),
             "source_sha256":hashlib.sha256(payload).hexdigest(),
             "scope":"current_listed_ordinary_identity_only", "historical_membership_verified":False,
             "count":len(securities), "securities":securities}
 
+def self_test():
+    def row(code, isin, listed):
+        return "<tr>"+"".join(f"<td>{x}</td>" for x in (f"{code} Example",isin,listed,"TWSE LISTED","fixture","ESVUFR"))+"</tr>"
+    # Generate valid check digits for independent synthetic identities.
+    def isin_for(code):
+        prefix="TW"+code.zfill(9)
+        return next(prefix+str(i) for i in range(10) if valid_isin(prefix+str(i)))
+    day=date(2026,12,20)
+    current=row("2330",isin_for("2330"),"1994/09/05")
+    future=row("9999",isin_for("9999"),"2026/12/21")
+    html="<table>"+current+future+"</table>"
+    assert [x["code"] for x in parse_current_universe(html,day,1)]==["2330"]
+    assert [x["code"] for x in parse_current_universe(html,date(2026,12,21),2)]==["2330","9999"]
+    for bad,limit in [(html,2),("<table>"+future+"</table>",1),
+                      ("<table>"+current+future+future+"</table>",1),
+                      ("<table>"+current+row("9999","INVALID","2026/12/21")+"</table>",1),
+                      ("<table>"+current+row("9999",isin_for("9999"),"2026/02/30")+"</table>",1)]:
+        try:
+            parse_current_universe(bad,day,limit)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Invalid or incomplete current identity universe accepted")
+    print("Current identity tests passed: future listings excluded, duplicate/malformed/incomplete pages rejected")
+
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--evidence",type=Path,required=True)
+    p.add_argument("--evidence",type=Path)
+    p.add_argument("--self-test",action="store_true")
     args=p.parse_args()
+    if args.self_test:
+        self_test()
+        return
+    if not args.evidence:
+        p.error("Supply --evidence or --self-test")
     result=verify_live()
     # Write only to caller-supplied test evidence path, not the financial database.
     args.evidence.parent.mkdir(parents=True,exist_ok=True)

@@ -99,6 +99,34 @@ def scenario(browser, case):
         expect(page.locator(".daily-result-table tbody tr")).to_have_count(expected)
         assert "9999" not in page.locator(".daily-result-table").inner_text()
         expect(page.locator(".daily-budget-summary")).to_be_visible()
+        picks = page.locator(".daily-result-table input[type=checkbox]")
+        budget = page.locator(".daily-budget-summary")
+        def amount(label):
+            return float(budget.locator("div").filter(has=page.get_by_text(label,exact=True)).locator("strong").inner_text().replace(",","").replace("元","").strip())
+        expect(picks).to_have_count(expected)
+        assert picks.evaluate_all("(xs)=>xs.every(x=>!x.checked&&!x.disabled)")
+        assert amount("建議投入")==0 and amount("剩餘現金")==100000
+        picks.nth(0).check()
+        expect(page.get_by_text(f"已勾選 1／{expected} 檔；僅計入勾選標的",exact=True)).to_be_visible()
+        first=amount("建議投入")
+        assert 0<first<=15000 and abs(first+amount("剩餘現金")-100000)<.02
+        assert 0<amount("新增部位停損情境")<=1000
+        picks.nth(1).check()
+        assert first<amount("建議投入")<=30000
+        picks.nth(0).uncheck()
+        assert 0<amount("建議投入")<=15000
+        picks.nth(1).uncheck()
+        assert amount("建議投入")==0 and amount("剩餘現金")==100000
+        picks.nth(0).check()
+        money.fill("200000")
+        expect(status).to_have_text("金額已變更")
+        expect(picks).to_have_count(0)
+        expect(budget).to_have_count(0)
+        money.press("Tab")
+        expect(status).to_have_text(f"規則精選 {expected} 檔",timeout=15000)
+        expect(picks).to_have_count(expected)
+        assert picks.evaluate_all("(xs)=>xs.every(x=>!x.checked&&!x.disabled)")
+        assert amount("建議投入")==0 and amount("剩餘現金")==200000
         assert page.locator(".daily-result-table").evaluate("(e)=>e.closest('div').scrollWidth>e.closest('div').clientWidth")
     else:
         expect(status).to_have_text("暫時觀望",timeout=15000)

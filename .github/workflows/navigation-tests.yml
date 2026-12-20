@@ -66,10 +66,6 @@ jobs:
         run: |
           python tests/test_listed_financial_projection.py
           python scripts/listed_financial_projection.py --source data/fundamentals.json --output "$RUNNER_TEMP/listed-fundamentals.json"
-      - name: Verify current official ordinary-share evidence against browser gate
-        run: |
-          python scripts/listed_universe.py --evidence "$RUNNER_TEMP/listed-ordinary-reference.json"
-          node -e 'const fs=require("node:fs"); const r=JSON.parse(fs.readFileSync(process.argv[1])); if(!require("./scripts/listed-navigation-core.js").listedReference(r,new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())))process.exit(1); console.log("Browser gate accepted official current identities:",r.count)' "$RUNNER_TEMP/listed-ordinary-reference.json"
       - name: Install browser test dependencies
         run: |
           python -m pip install playwright==1.51.0
@@ -110,6 +106,12 @@ jobs:
                   subprocess.run(['node', '--check', str(p)], check=True)
           print(f'Checked {len(parser.scripts)} inline scripts')
           PY
+      - name: Validate identity parser including future listings
+        run: python scripts/listed_universe.py --self-test
+      - name: Verify current official ordinary-share evidence against browser gate
+        run: |
+          python scripts/listed_universe.py --evidence "$RUNNER_TEMP/listed-ordinary-reference.json"
+          node -e 'const fs=require("node:fs"); const r=JSON.parse(fs.readFileSync(process.argv[1])); if(!require("./scripts/listed-navigation-core.js").listedReference(r,new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())))process.exit(1); console.log("Browser gate accepted official current identities:",r.count)' "$RUNNER_TEMP/listed-ordinary-reference.json"
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [resolve, smoke]
