@@ -1,0 +1,1 @@
+{"source": "https://api.finmindtrade.com/api/v4/data", "code": "00739", "requested_start": "2015-12-12", "requested_end": "2026-12-20", "raw_record_count": 4, "dividends": [{"date": "2020-10-28", "cash": 0.5}, {"date": "2022-10-19", "cash": 0.19}, {"date": "2024-10-17", "cash": 0.5}, {"date": "2025-10-23", "cash": 0.9}], "splits": [], "split_coverage_verified": false}
