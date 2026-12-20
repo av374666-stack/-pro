@@ -222,7 +222,7 @@ def scenario(browser, case):
         assert page.evaluate("!JSON.stringify(localStorage).includes('synthetic_only_do_not_persist')&&!JSON.stringify(sessionStorage).includes('synthetic_only_do_not_persist')")
         page.get_by_role("button",name="停止行情連線",exact=True).click()
         assert page.evaluate("window.__fakeFeed.closed===true")
-        page.evaluate("Date.now=window.__savedClock;window.WebSocket=window.__savedSocket")
+        page.evaluate("() => {Date.now=window.__savedClock;window.WebSocket=window.__savedSocket;}")
         picks.nth(0).check()
         page.get_by_role("button",name="開始虛擬實戰",exact=True).click()
         expect(page.get_by_role("button",name="已建立虛擬實戰",exact=True)).to_be_disabled()
