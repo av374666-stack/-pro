@@ -564,6 +564,7 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
    const item=add('div','',summary);add('small',label,item);add('strong',value.toLocaleString('zh-TW',{maximumFractionDigits:2})+' 元',item);
   }
   if(!selected.length)return;
+  const fmt=v=>v.toLocaleString('zh-TW',{maximumFractionDigits:2});
   plans.hidden=false;
   add('h3','分批買賣情境',plans);
   add('p','規則估算，非盤中訊號。第二批僅於較低限價且重新評估後考慮；預留金額按首批上限計算，每批獨立計費。未成交不算持股。',plans).className='daily-note';
