@@ -173,6 +173,33 @@ def scenario(browser, case):
         assert len(paper["c"]["events"])==2 and paper["c"]["reserved"]==0
         assert len(paper["d"]["events"])==4 and paper["d"]["net"]>0 and not paper["d"]["active"]
         assert abs(paper["d"]["cash"]-100000-paper["d"]["realized"])<1e-6 and paper["bad"]
+        # Separate daily cohorts: migrate schema 1, reject duplicate dates, and
+        # independently replay an observation against each day's capital.
+        assert page.evaluate("""() => {
+          const make=(day,capital,code='2330')=>dailyPaperCreate(day,capital,[{
+            code,label:'測試',short:true,model:dailyScenario(100,10,15,capital,true)}],.002);
+          const old=make('2026-12-21',100000), second=make('2026-12-22',200000);
+          const original=JSON.stringify(old);
+          let book=dailyPaperBookAdd(dailyPaperBook(old),second);
+          let duplicate=false,invalid=false;
+          try{dailyPaperBookAdd(book,second)}catch(e){duplicate=true}
+          try{dailyPaperBook({schema:2,plans:[second,old]})}catch(e){invalid=true}
+          const row={code:'2330',date:'2026-12-23',market:'TWSE',close:100};
+          const pulse={TWSE:{ready:true,date:row.date,rows:[row],up:10,down:1}};
+          const candidates=[{x:row,v:{ttm_eps:10,industry_pe:15}}];
+          const now=Date.parse(row.date+'T06:00:00Z');
+          book=dailyPaperBookAdvance(book,pulse,candidates,now);
+          const report=dailyPaperBookSummary(book);
+          const again=dailyPaperBookAdvance(book,pulse,candidates,now);
+          // Missing quotes for a different cohort must not prevent a valid cohort from advancing.
+          const mixed=dailyPaperBookAdd(dailyPaperBook(old),make('2026-12-22',200000,'2317'));
+          const advanced=dailyPaperBookAdvance(mixed,pulse,candidates,now);
+          return duplicate&&invalid&&original===JSON.stringify(old)&&
+            report.totals.capital===300000&&report.totals.buys===2&&report.totals.active===2&&
+            Math.abs(report.totals.net-report.totals.realized-report.totals.unrealized)<1e-6&&
+            report.watch.day===second.day&&again===book&&
+            advanced.plans[0].observations.length===1&&advanced.plans[1].observations.length===0;
+        }""")
         # Authorized-price transport is exercised with a fake socket, never a real credential.
         result=page.evaluate("""() => {
           const now=Date.parse('2026-12-21T02:00:00Z');
@@ -226,13 +253,38 @@ def scenario(browser, case):
         picks.nth(0).check()
         page.get_by_role("button",name="開始虛擬實戰",exact=True).click()
         expect(page.get_by_role("button",name="已建立虛擬實戰",exact=True)).to_be_disabled()
-        assert page.evaluate("JSON.parse(localStorage.getItem('daily-paper-closing-v1')).capital")==200000
-        assert page.evaluate("dailyPaperReplay(JSON.parse(localStorage.getItem('daily-paper-closing-v1'))).events.length")==0
+        assert page.evaluate("JSON.parse(localStorage.getItem('daily-paper-closing-v1')).plans[0].capital")==200000
+        assert page.evaluate("dailyPaperBookSummary(JSON.parse(localStorage.getItem('daily-paper-closing-v1'))).totals.buys")==0
+        # Simulate an existing schema-1 plan from a preceding date, then reload
+        # and append today's distinct amount through the actual mobile controls.
+        legacy=page.evaluate("""(day) => {
+          const plan=dailyPaperCreate(day,100000,[{code:'2330',label:'舊計畫',short:true,
+            model:dailyScenario(100,10,15,100000,true)}],.002);
+          localStorage.setItem('daily-paper-closing-v1',JSON.stringify(plan));return plan;
+        }""",previous)
         page.reload(wait_until="domcontentloaded")
         if page.get_by_text("分批虛擬實戰",exact=True).count()==0:
             page.get_by_text("一鍵智慧投資",exact=True).first.click(timeout=15000)
         expect(page.get_by_text("分批虛擬實戰",exact=True)).to_be_visible()
-        assert page.evaluate("JSON.parse(localStorage.getItem('daily-paper-closing-v1')).capital")==200000
+        money.fill("200000")
+        money.press("Tab")
+        expect(picks).to_have_count(expected)
+        picks.nth(0).check()
+        page.get_by_role("button",name="開始虛擬實戰",exact=True).click()
+        saved=page.evaluate("JSON.parse(localStorage.getItem('daily-paper-closing-v1'))")
+        assert saved["schema"]==2 and saved["plans"][0]==legacy
+        assert saved["plans"][1]["capital"]==200000 and saved["plans"][1]["day"]==day
+        expect(page.get_by_text("累計獨立起始資金：300,000 元",exact=True)).to_be_visible()
+        page.reload(wait_until="domcontentloaded")
+        if page.get_by_text("分批虛擬實戰",exact=True).count()==0:
+            page.get_by_text("一鍵智慧投資",exact=True).first.click(timeout=15000)
+        expect(page.get_by_text("分批虛擬實戰",exact=True)).to_be_visible()
+        money.fill("200000")
+        money.press("Tab")
+        expect(picks).to_have_count(expected)
+        picks.nth(0).check()
+        expect(page.get_by_role("button",name="今日已建立虛擬實戰",exact=True)).to_be_disabled()
+        assert page.evaluate("JSON.parse(localStorage.getItem('daily-paper-closing-v1'))")==saved
 
     assert "listed-fundamentals.json" in requested
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile body overflows viewport"
