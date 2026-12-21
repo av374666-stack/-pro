@@ -64,3 +64,52 @@ assert.equal(financialSource({market:"TWSE",source_url:source,source_urls:{incom
 assert.equal(financialSource({market:"TPEx",source_url:source},"TWSE"),false);
 assert.equal(gate({rows:null},"TWSE",today,isStock,price).ready,false);
 console.log("Listed navigation isolation: all synthetic regression groups passed (no market-performance claim)");
+
+// Run the actual inline paper ledger engine without a browser; isolated fixtures only.
+const fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+const start=html.indexOf("function dailyScenario(");
+const end=html.indexOf("// Live trades: personal",start);
+const gateLine=html.match(/^function dailyJointEligible\(.*$/m);
+assert.ok(start>=0&&end>start&&gateLine,"inline paper engine missing");
+const paper=vm.runInNewContext(html.slice(start,end)+"\n"+gateLine[0]+
+  "\n({dailyScenario,dailyPaperCreate,dailyPaperReplay,dailyPaperBook,dailyPaperBookAdd,dailyPaperBookAdvance,dailyPaperBookSummary})");
+const makePlan=(day,capital,code="2330")=>paper.dailyPaperCreate(day,capital,[{code,label:"fixture",short:true,
+  model:paper.dailyScenario(100,10,15,capital,true)}],.002);
+const legacy=makePlan("2026-12-21",100000);
+const initial=JSON.stringify(legacy);
+let cohorts=paper.dailyPaperBookAdd(paper.dailyPaperBook(legacy),makePlan("2026-12-22",200000));
+assert.equal(cohorts.schema,2);
+assert.equal(cohorts.plans[0],legacy);
+assert.throws(()=>paper.dailyPaperBookAdd(cohorts,makePlan("2026-12-22",10000)));
+assert.throws(()=>paper.dailyPaperBook({schema:2,plans:[cohorts.plans[1],legacy]}));
+assert.throws(()=>paper.dailyPaperBook({schema:99,plans:[]}));
+assert.throws(()=>paper.dailyPaperBook({schema:2,plans:[{...legacy,capital:-1}]}));
+function advance(book,day,close,eligible=true,hour="06"){
+ const row={code:"2330",date:day,market:"TWSE",close};
+ return paper.dailyPaperBookAdvance(book,{TWSE:{ready:true,date:day,rows:[row],up:10,down:1}},
+   eligible?[{x:row,v:{ttm_eps:10,industry_pe:15}}]:[],Date.parse(day+"T"+hour+":00:00Z"));
+}
+assert.equal(advance(cohorts,"2026-12-23",100,true,"05"),cohorts);
+cohorts=advance(cohorts,"2026-12-23",100);
+let report=paper.dailyPaperBookSummary(cohorts);
+assert.equal(report.totals.capital,300000);
+assert.equal(report.totals.buys,2);
+assert.equal(report.totals.active,2);
+assert.equal(report.watch.day,"2026-12-22");
+assert.equal(advance(cohorts,"2026-12-23",99),cohorts);
+cohorts=advance(cohorts,"2026-12-24",99);
+assert.equal(paper.dailyPaperBookSummary(cohorts).totals.buys,4);
+cohorts=advance(cohorts,"2026-12-25",109);
+report=paper.dailyPaperBookSummary(cohorts);
+assert.equal(report.totals.sells,4);
+assert.equal(report.totals.active,0);
+assert.equal(report.watch,null);
+assert.ok(report.totals.net>0&&Math.abs(report.totals.net-report.totals.realized-report.totals.unrealized)<1e-6);
+assert.ok(Math.abs(report.totals.cash-report.totals.capital-report.totals.realized)<1e-6);
+assert.equal(JSON.stringify(legacy),initial);
+const mixedCohorts=paper.dailyPaperBookAdd(paper.dailyPaperBook(legacy),makePlan("2026-12-22",200000,"2317"));
+const changed=advance(mixedCohorts,"2026-12-23",100);
+assert.equal(changed.plans[0].observations.length,1);
+assert.equal(changed.plans[1],mixedCohorts.plans[1]);
+console.log("Multi-day paper ledger: migration, date guard, separate capital, closing fills, fees, totals, missing quote isolation PASS (synthetic)");
