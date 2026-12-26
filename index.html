@@ -544,6 +544,22 @@ function dailyHoldingComparison(holdings,pulse,candidates,choices,capital,slip){
  return {ready,rows:rows.sort((a,b)=>(a.pnl===null)-(b.pnl===null)||(a.pnl??0)-(b.pnl??0)||a.code.localeCompare(b.code)),refs};
 }
 // Release-bound, research-only metrics. Never authorize a buy or supply forecasts.
+function dailyAutopilotEvidence(d,release,today){
+ const day=dailyPaperDay,n=x=>Number.isSafeInteger(x)&&x>=0,f=x=>typeof x==='number'&&Number.isFinite(x);
+ if(!d||d.schema_version!==1||d.scope!=='twse_prospective_close_proxy_only'||!/^[0-9a-f]{40}$/.test(d.release_sha||'')||(release&&d.release_sha!==release)||!day(today)||!day(d.as_of)||d.as_of>today||(Date.parse(today)-Date.parse(d.as_of))/86400000>4)return null;
+ if(['production_eligible','real_orders','execution_verified','corporate_actions_verified','portfolio_performance_verified'].some(k=>d[k]!==false)||d.virtual_cash!==100000||d.max_trial_allocation!==50000||![d.covered,d.universe,d.captured_days,d.paired_trials,d.last_selected_count].every(n)||d.covered>d.universe||d.universe<700||d.paired_trials>Math.max(0,d.captured_days-2)||d.last_selected_count>5)return null;
+ if(d.market_date!==null&&(!day(d.market_date)||d.market_date>d.as_of))return null;
+ if(d.captured_days?(!day(d.last_capture)||d.last_capture>d.as_of):d.last_capture!==null||d.last_selected_count!==0)return null;
+ if(d.state!==(d.last_capture===d.as_of?'recorded_today':'waiting_next_verified_close'))return null;
+ const p=d.policy;if(!p||!['moderate','momentum','observe'].includes(p.selected)||!n(p.paired_count)||p.paired_count!==Math.min(10,d.paired_trials)||!p.mean_proxy_pnl)return null;
+ const m=p.mean_proxy_pnl.moderate,k=p.mean_proxy_pnl.momentum;
+ if(p.paired_count?(!f(m)||!f(k)):(m!==null||k!==null))return null;
+ const expected=p.paired_count<5?['moderate','warmup']:Math.max(m,k)<=0?['observe','both_negative']:[m>=k?'moderate':'momentum','paired_cost_comparison'];
+ if(p.selected!==expected[0]||p.reason!==expected[1]||(p.selected==='observe'&&d.last_selected_count!==0))return null;
+ if(d.paired_trials){const r=d.last_result;if(!r||!day(r.signal)||!day(r.closed)||r.signal>=r.closed||r.closed>d.as_of||!Number.isSafeInteger(r.moderate)||!Number.isSafeInteger(r.momentum))return null;}
+ else if(d.last_result!==null)return null;
+ return d;
+}
 function dailyResearchEvidence(d,release,today){
  const day=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(Date.parse(x)).toISOString().slice(0,10)===x;
  const n=x=>Number.isSafeInteger(x)&&x>=0;
@@ -713,7 +729,21 @@ function dailyPositionMark(code,p,rows,today){const matches=rows.filter(x=>Strin
 function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
  finishDrag(false);homeEpoch++;const p=$('panel');p.classList.remove('home');p.replaceChildren();const root=document.createElement('section');root.className='daily-ai';p.append(root);
  const add=(tag,t,parent=root)=>{const e=document.createElement(tag);e.textContent=t;parent.append(e);return e};
- add('h2',mode==='navigation'?'智慧投資導航':'一鍵智慧投資');const hero=add('div','');hero.className='daily-hero';add('small','今日投資決策',hero);const decision=add('h3','讀取投資決策…',hero);decision.setAttribute('aria-live','polite');const status=add('p','',hero);const tiles=add('div','');tiles.className='daily-tiles';const counters=[true,false].map(short=>{const tile=add('div','',tiles);add('strong',short?'短期精選':'長期精選',tile);const number=add('b','—',tile);add('small',short?'7–30日':'6–12個月',tile);return number});const out=add('div','');const detail=add('details','');detail.className='daily-fold';add('summary','投資分析',detail);detail.classList.add('daily-compact');const marketLine=add('p','市場廣度讀取中',detail);marketLine.className='daily-note';const shadowStatus=add('p','虛擬實戰｜讀取中',detail);const advanced=add('details','',detail);advanced.className='daily-advanced';add('summary','進階資料與設定',advanced);const shadow=add('section','',advanced);add('h4','上市股票模型驗證',shadow);const researchPanel=add('section','',shadow);researchPanel.className='daily-research-panel';researchPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left';add('p','讀取獨立期限研究證據…',researchPanel);add('h4','歷史原始價差觀測',shadow);
+ add('h2',mode==='navigation'?'智慧投資導航':'一鍵智慧投資');const hero=add('div','');hero.className='daily-hero';add('small','今日投資決策',hero);const decision=add('h3','讀取投資決策…',hero);decision.setAttribute('aria-live','polite');const status=add('p','',hero);const tiles=add('div','');tiles.className='daily-tiles';const counters=[true,false].map(short=>{const tile=add('div','',tiles);add('strong',short?'短期精選':'長期精選',tile);const number=add('b','—',tile);add('small',short?'7–30日':'6–12個月',tile);return number});const out=add('div','');const detail=add('details','');detail.className='daily-fold';add('summary','投資分析',detail);detail.classList.add('daily-compact');const marketLine=add('p','市場廣度讀取中',detail);marketLine.className='daily-note';const shadowStatus=add('p','虛擬實戰｜讀取中',detail);const advanced=add('details','',detail);advanced.className='daily-advanced';add('summary','進階資料與設定',advanced);const shadow=add('section','',advanced);add('h4','上市股票自主虛擬駕駛',shadow);const autoPanel=add('section','',shadow);autoPanel.className='daily-autopilot-panel';autoPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left';add('p','核對自主實戰紀錄…',autoPanel);add('h4','上市股票模型驗證',shadow);const researchPanel=add('section','',shadow);researchPanel.className='daily-research-panel';researchPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left';add('p','讀取獨立期限研究證據…',researchPanel);add('h4','歷史原始價差觀測',shadow);
+ fetch('./data/listed-autopilot-status.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(raw=>{
+  if(!root.isConnected)return;
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const d=dailyAutopilotEvidence(raw,document.querySelector('meta[name="release-sha"]')?.content||'',today);
+  if(!d)throw Error('invalid');
+  autoPanel.replaceChildren();autoPanel.dataset.status='verified-autopilot-only';
+  add('strong',d.state==='recorded_today'?'今日虛擬決策已記錄':'等待下一個核驗收盤',autoPanel);
+  add('p','市場資料 '+(d.market_date||'未取得')+'｜'+d.covered+'／'+d.universe+' 檔普通股行情',autoPanel);
+  add('p','自主紀錄 '+d.captured_days+' 日｜完整對照 '+d.paired_trials+' 組'+(d.last_capture?'｜最近 '+d.last_capture:''),autoPanel);
+  add('p','虛擬策略：'+({moderate:'溫和動能',momentum:'強勢動能',observe:'暫停主策略投入'}[d.policy.selected])+'｜'+({warmup:'累積至少5組完整對照',both_negative:'兩策略成本後平均皆非正，暫停主策略',paired_cost_comparison:'依最近完整對照自動調整'}[d.policy.reason]),autoPanel);
+  if(d.captured_days)add('p','最近主策略 '+d.last_selected_count+' 檔；兩種對照策略繼續觀察',autoPanel);
+  if(d.paired_trials)add('p','最近完整對照平均估算損益：溫和 '+d.policy.mean_proxy_pnl.moderate.toLocaleString('zh-TW')+' 元｜強勢 '+d.policy.mean_proxy_pnl.momentum.toLocaleString('zh-TW')+' 元',autoPanel);
+  add('p','每組獨立虛擬資金10萬元、最多投入5萬元；後續收盤代理估算含手續費、稅及滑價，未核驗權息、可成交性。不是實際投資組合報酬，不動用持股、不自動下單。',autoPanel).className='daily-note';
+ }).catch(()=>{if(!root.isConnected)return;autoPanel.replaceChildren();autoPanel.dataset.status='unavailable';add('p','自主虛擬紀錄尚未核驗；不顯示結果。',autoPanel)});
  fetch('./data/listed-forecast-research.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(raw=>{
   if(!root.isConnected)return;
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());

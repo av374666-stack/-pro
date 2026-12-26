@@ -8,7 +8,7 @@ on:
   # GitHub's bot data commits do not start ordinary push-triggered jobs.
   # Wake up only after a trusted official main-branch data workflow completes.
   workflow_run:
-    workflows: ['Official market indices', 'Official Taiwan quotes', 'Official financial disclosures', 'Dividend calendar', 'Backtest history archive', 'Yield history', 'ETF annual yield', 'Paper shadow live']
+    workflows: ['Official market indices', 'Official Taiwan quotes', 'Official financial disclosures', 'Dividend calendar', 'Backtest history archive', 'Yield history', 'ETF annual yield', 'Paper shadow live', 'Listed autonomous shadow driving']
     types: [completed]
     branches: [main]
 permissions:
@@ -66,6 +66,7 @@ jobs:
         run: |
           python scripts/listed_archive_research.py --self-test
           python scripts/listed_archive_research.py --mobile-output "$RUNNER_TEMP/listed-forecast-research.json" --release-sha "$RESEARCH_SHA"
+      - run: python -m unittest test_listed_autopilot -v
       - run: python scripts/navigation_engine.py
       - run: node tests/listed-navigation.cjs
       - name: Verify lossless current listed financial projection against archived data
@@ -118,6 +119,10 @@ jobs:
         run: |
           python scripts/listed_universe.py --evidence "$RUNNER_TEMP/listed-ordinary-reference.json"
           node -e 'const fs=require("node:fs"); const r=JSON.parse(fs.readFileSync(process.argv[1])); if(!require("./scripts/listed-navigation-core.js").listedReference(r,new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())))process.exit(1); console.log("Browser gate accepted official current identities:",r.count)' "$RUNNER_TEMP/listed-ordinary-reference.json"
+      - name: Verify read-only autonomous status against real market and identity
+        env:
+          RELEASE_SHA: ${{ needs.resolve.outputs.sha }}
+        run: python -m scripts.listed_autopilot --reference "$RUNNER_TEMP/listed-ordinary-reference.json" --summary "$RUNNER_TEMP/listed-autopilot-status.json" --release-sha "$RELEASE_SHA"
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [resolve, smoke]
@@ -170,6 +175,18 @@ jobs:
           value["listed_research_sha256"]=hashlib.sha256((root/"data/listed-forecast-research.json").read_bytes()).hexdigest()
           manifest.write_text(json.dumps(value))
           PY
+      - name: Stage independently replayed autonomous virtual-driving status
+        run: |
+          python -m scripts.listed_autopilot --ledger "$RUNNER_TEMP/site/data/listed-autopilot.json" --snapshot "$RUNNER_TEMP/site/data/quotes.json" --reference "$RUNNER_TEMP/site/data/listed-ordinary-reference.json" --summary "$RUNNER_TEMP/site/data/listed-autopilot-status.json" --release-sha "$RELEASE_SHA"
+          python - <<'PY2'
+          import os,json,hashlib
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"site"
+          manifest=root/"release-version.json"
+          value=json.loads(manifest.read_text())
+          value["listed_autopilot_sha256"]=hashlib.sha256((root/"data/listed-autopilot-status.json").read_bytes()).hexdigest()
+          manifest.write_text(json.dumps(value))
+          PY2
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/site
@@ -221,6 +238,9 @@ jobs:
           research_path = 'data/listed-forecast-research.json'
           with open(os.path.join(os.environ['RUNNER_TEMP'],'site',research_path),'rb') as f:
               expected_research = hashlib.sha256(f.read()).hexdigest()
+          auto_path = 'data/listed-autopilot-status.json'
+          with open(os.path.join(os.environ['RUNNER_TEMP'],'site',auto_path),'rb') as f:
+              expected_auto = hashlib.sha256(f.read()).hexdigest()
           for attempt in range(12):
               try:
                   def read(path):
@@ -232,11 +252,13 @@ jobs:
                   actual_reference = hashlib.sha256(read(reference_path)).hexdigest()
                   actual_financial = hashlib.sha256(read(financial_path)).hexdigest()
                   actual_research = hashlib.sha256(read(research_path)).hexdigest()
-                  if version['sha'] == sha and version['index_sha256'] == expected == actual and actual_reference == expected_reference and actual_financial == expected_financial and version.get('listed_research_sha256') == expected_research == actual_research:
+                  actual_auto = hashlib.sha256(read(auto_path)).hexdigest()
+                  if version['sha'] == sha and version['index_sha256'] == expected == actual and actual_reference == expected_reference and actual_financial == expected_financial and version.get('listed_research_sha256') == expected_research == actual_research and version.get('listed_autopilot_sha256') == expected_auto == actual_auto:
                       print('Public release verified:', sha)
                       print('Public listed reference SHA256 verified:', actual_reference)
                       print('Public listed financial projection SHA256 verified:', actual_financial)
                       print('Public listed research SHA256 verified:', actual_research)
+                      print('Public TWSE autonomous SHA256 verified:', actual_auto)
                       break
               except Exception as exc:
                   print(type(exc).__name__, str(exc))
@@ -284,5 +306,5 @@ jobs:
           if [ "$EVENT_NAME" = pull_request ]; then
             python tests/live-mobile.py --sha "$EXPECTED_SHA"
           else
-            python tests/live-mobile.py --sha "$EXPECTED_SHA" --require-research
+            python tests/live-mobile.py --sha "$EXPECTED_SHA" --require-research --require-autopilot
           fi

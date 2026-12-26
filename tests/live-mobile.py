@@ -14,7 +14,7 @@ BASE = "https://av374666-stack.github.io/-pro/"
 KEYS = ("zhifuHoldings", "zhifuClosed", "zhifuSyncedTradesV1", "daily-execution-ledger-v1")
 CAPITAL = Decimal("100000")
 
-def verify(browser, sha, require_research=False):
+def verify(browser, sha, require_research=False, require_autopilot=False):
     assert re.fullmatch(r"[0-9a-f]{40}", sha), "expected full revision"
     context = browser.new_context(viewport={"width":393,"height":873}, is_mobile=True,
         has_touch=True, device_scale_factor=2.75, timezone_id="Asia/Taipei",
@@ -24,6 +24,7 @@ def verify(browser, sha, require_research=False):
         assert version.ok, "release manifest unavailable"
         manifest = version.json()
         assert manifest["sha"] == sha, "public release does not match expected SHA"
+        if require_autopilot: assert re.fullmatch(r"[0-9a-f]{64}",manifest.get("listed_autopilot_sha256","")), "autopilot digest absent"
         if require_research: assert re.fullmatch(r"[0-9a-f]{64}",manifest.get("listed_research_sha256","")), "research digest absent"
         context.add_init_script("""if (location.origin === 'https://av374666-stack.github.io') {
           for (const key of ['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1','daily-execution-ledger-v1'])
@@ -69,6 +70,18 @@ def verify(browser, sha, require_research=False):
             assert invested == 0 and remaining == CAPITAL, "unqualified investment"
         for name in ("quotes.json","listed-ordinary-reference.json","listed-fundamentals.json"):
             assert responses.get(name) == 200, f"real public data not loaded: {name}"
+        if manifest.get("listed_autopilot_sha256"):
+            evidence=context.request.get(BASE+"data/listed-autopilot-status.json?release="+sha,timeout=30000)
+            assert evidence.ok and hashlib.sha256(evidence.body()).hexdigest()==manifest["listed_autopilot_sha256"]
+            auto=evidence.json()
+            assert auto["release_sha"]==sha and auto["production_eligible"] is False and auto["real_orders"] is False
+            page.locator(".daily-shadow-fold summary").click()
+            panel=page.locator(".daily-autopilot-panel")
+            expect(panel).to_have_attribute("data-status","verified-autopilot-only",timeout=30000)
+            expect(panel).to_contain_text("不自動下單")
+            assert responses.get("listed-autopilot-status.json")==200
+            page.locator(".daily-shadow-fold summary").click()
+            print("PASS public autonomous virtual driving:",auto["state"],"market",auto["market_date"],"coverage",auto["covered"],auto["universe"],"captured days",auto["captured_days"],"paired",auto["paired_trials"])
         if manifest.get("listed_research_sha256"):
             evidence=context.request.get(BASE+"data/listed-forecast-research.json?release="+sha,timeout=30000)
             assert evidence.ok and hashlib.sha256(evidence.body()).hexdigest()==manifest["listed_research_sha256"]
@@ -93,10 +106,11 @@ if __name__ == "__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--sha",required=True)
     parser.add_argument("--require-research",action="store_true")
+    parser.add_argument("--require-autopilot",action="store_true")
     args=parser.parse_args()
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
         try:
-            verify(browser,args.sha,args.require_research)
+            verify(browser,args.sha,args.require_research,args.require_autopilot)
         finally:
             browser.close()
