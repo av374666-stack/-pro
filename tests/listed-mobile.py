@@ -74,6 +74,13 @@ def scenario(browser, case):
             as_of=day,latest_report=previous,verified_reports=60,verified_segments=2,latest_segment_sessions=20,longest_segment_sessions=40,
             historical_membership_verified=False,corporate_actions_verified=False,publication_time_verified=False,net_return_verified=False,
             production_eligible=case=="research-invalid",horizons=[horizon(5,6,3),horizon(20),horizon(126)])
+    if case in ("autopilot-valid","autopilot-invalid"):
+        data["listed-autopilot-status.json"]=dict(schema_version=1,scope="twse_prospective_close_proxy_only",release_sha="a"*40,
+            as_of=day,market_date=previous,covered=710,universe=720,state="waiting_next_verified_close",captured_days=0,
+            last_capture=None,policy=dict(selected="moderate",reason="warmup",paired_count=0,mean_proxy_pnl=dict(moderate=None,momentum=None)),
+            paired_trials=0,last_result=None,virtual_cash=100000,max_trial_allocation=50000,last_selected_count=0,
+            production_eligible=case=="autopilot-invalid",real_orders=False,execution_verified=False,corporate_actions_verified=False,
+            portfolio_performance_verified=False)
     requested=[]
     def route(r):
         u=urlsplit(r.request.url)
@@ -102,7 +109,7 @@ def scenario(browser, case):
     money=page.get_by_placeholder("請輸入可用現金")
     money.fill("100000")
     money.press("Tab")
-    expected=5 if case in ("healthy-listed","held-listed","research-valid","research-invalid","research-missing") else 2 if case=="insufficient" else 0
+    expected=5 if case in ("healthy-listed","held-listed","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing") else 2 if case=="insufficient" else 0
     status=page.locator(".daily-hero h3").first
     if expected:
         expect(status).to_have_text(f"規則精選 {expected} 檔",timeout=15000)
@@ -328,6 +335,16 @@ def scenario(browser, case):
         else:
             expect(panel).to_have_attribute("data-status","unavailable")
             expect(panel.locator(".daily-research-horizon")).to_have_count(0)
+    if case.startswith("autopilot-"):
+        page.locator(".daily-shadow-fold summary").click()
+        panel=page.locator(".daily-autopilot-panel")
+        assert "listed-autopilot-status.json" in requested
+        if case=="autopilot-valid":
+            expect(panel).to_have_attribute("data-status","verified-autopilot-only")
+            expect(panel).to_contain_text("等待下一個核驗收盤")
+            expect(panel).to_contain_text("不自動下單")
+        else:
+            expect(panel).to_have_attribute("data-status","unavailable")
     assert "listed-fundamentals.json" in requested
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile body overflows viewport"
     assert page.evaluate("JSON.parse(localStorage.getItem('zhifuHoldings'))")==fixture_holdings, "personal holdings fixture modified"
@@ -338,6 +355,6 @@ def scenario(browser, case):
 if __name__=="__main__":
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
-        for case in ("healthy-listed","held-listed","held-stale","research-valid","research-invalid","research-missing","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
+        for case in ("healthy-listed","held-listed","held-stale","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
             scenario(browser,case)
         browser.close()

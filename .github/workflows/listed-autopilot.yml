@@ -1,0 +1,62 @@
+name: Listed autonomous shadow driving
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/listed_autopilot.py','test_listed_autopilot.py','.github/workflows/listed-autopilot.yml']
+  pull_request:
+    paths: ['scripts/listed_autopilot.py','test_listed_autopilot.py','.github/workflows/listed-autopilot.yml']
+  workflow_run:
+    workflows: ['Official Taiwan quotes']
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '45 12 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: listed-autopilot-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest test_listed_autopilot -v
+  capture:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Observe current TWSE identity and append today's prospective virtual trial
+        run: python -m scripts.listed_autopilot --capture
+      - name: Publish only isolated autonomous ledger
+        run: |
+          if [ ! -f data/listed-autopilot.json ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/listed-autopilot.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Record prospective TWSE virtual driving day"
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then git rebase --abort || true; exit 1; fi
+            if git push origin HEAD:main; then exit 0; fi
+            sleep $((5 * attempt))
+          done
+          exit 1
