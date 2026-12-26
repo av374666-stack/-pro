@@ -96,9 +96,11 @@ class Intraday(unittest.TestCase):
         self.assertEqual(i.policy([good]*5+[{"momentum":-10,"gentle":0}]*10)["selected"],"observe")
         self.assertEqual(i.policy([{"momentum":2,"gentle":2}]*5)["selected"],"momentum")
     def test_adaptive_legacy_compatible_no_retroactive_learning(self):
-        s,_=self.step(i.empty(),self.now,102)
-        f=s["sessions"][0]["frames"][0]
-        del f["adaptive"]  # authentic old v1 format; do not backfill a second arm
+        self.wl=i.watch(self.snap,self.ref,self.now,minimum=30,legacy=True)
+        marks=i.marks(self.quotes(self.now,102),self.wl,self.now)
+        f={"observed_at":self.now.isoformat(),"identity_sha256":self.ref["source_sha256"],
+           "snapshot_sha256":i.close.digest(self.snap),"marks":marks,"plan":i.plan(self.wl,marks)}
+        s=dict(i.empty(),sessions=[{"day":self.day.isoformat(),"watch":self.wl,"frames":[f]}])
         old=i.close.canonical(f)
         at=self.now+dt.timedelta(minutes=15)
         s,_=self.step(s,at,103)
@@ -120,6 +122,7 @@ class Intraday(unittest.TestCase):
     def test_stale_duplicate_partial_and_unknown(self):
         self.assertEqual(self.step(i.empty(),self.now,102,offset=61),(i.empty(),False))
         q=self.quotes(self.now,102)
+        q["rows"]=q["rows"][:15]
         q["rows"].append(q["rows"][0])
         q["rows"].append(dict(q["rows"][1],code="9999",market="otc"))
         s,ok=i.advance(i.empty(),self.snap,self.ref,q,self.now,minimum=30)
@@ -127,6 +130,36 @@ class Intraday(unittest.TestCase):
         self.assertEqual(i.report(s,self.now)["last_observation"]["plan"]["state"],"observe_incomplete")
         self.assertNotIn("9999",str(s))
         self.assertEqual(i.advance(s,self.snap,self.ref,q,self.now+dt.timedelta(seconds=1),minimum=30),(s,False))
+    def test_diversified_watch_and_fresh_coverage_gate(self):
+        prices={str(n):(105. if n<1015 else 100. if n<1028 else 97.) for n in range(1000,1040)}
+        self.snap,self.ref,_=fixture(dt.date(2026,12,24),dt.date(2026,12,23),prices,{k:100. for k in prices})
+        self.ref["retrieved_at"]=self.now.isoformat()
+        self.wl=i.watch(self.snap,self.ref,self.now,minimum=30)
+        self.assertEqual(self.wl["selection_rule"],i.WATCH_RULE_V2)
+        self.assertEqual(len(self.wl["rows"]),20)
+        self.assertEqual(self.wl["market_covered"],40)
+        self.assertEqual(self.wl["market_universe"],40)
+        self.assertEqual(sum(r["close"]==105. for r in self.wl["rows"].values()),8)
+        self.assertEqual(sum(r["close"]==100. for r in self.wl["rows"].values()),6)
+        self.assertEqual(sum(r["close"]==97. for r in self.wl["rows"].values()),6)
+        self.assertEqual(i.min_marks(self.wl),16)
+        q=self.quotes(self.now,101)
+        for row in q["rows"]: row["price"]=self.wl["rows"][row["code"]]["close"]*1.01
+        q["rows"]=q["rows"][:16]
+        s,ok=i.advance(i.empty(),self.snap,self.ref,q,self.now,minimum=30)
+        self.assertTrue(ok)
+        f=s["sessions"][0]["frames"][0]
+        self.assertEqual(f["plan"]["state"],"research_plan")
+        self.assertTrue(set(f["plan"]["picks"])<=set(f["marks"]))
+        out=i.mobile_summary(s,self.now,"c"*40)
+        self.assertEqual((out["watch_count"],out["watch_min_marks"],out["marks_count"]),(20,16,16))
+        self.assertEqual(out["watch_eligible_count"],40)
+        q["rows"]=q["rows"][:15]
+        s,ok=i.advance(i.empty(),self.snap,self.ref,q,self.now,minimum=30)
+        self.assertTrue(ok)
+        self.assertEqual(s["sessions"][0]["frames"][0]["plan"]["state"],"observe_incomplete")
+        s["sessions"][0]["watch"]["market_covered"]=1
+        with self.assertRaises(ValueError): i.validate(s,self.now)
     def test_session_bounds_and_no_backfill(self):
         for now in [self.now.replace(hour=8),self.now.replace(hour=14),self.now-dt.timedelta(days=2)]:
             self.assertEqual(self.step(i.empty(),now,102),(i.empty(),False))

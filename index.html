@@ -567,7 +567,13 @@ function dailyIntradayEvidence(d,release,now){
  const localDay=x=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(x));
  const codes=a=>Array.isArray(a)&&a.length<=5&&a.every(x=>typeof x==='string'&&/^[1-9]\d{3}$/.test(x))&&new Set(a).size===a.length;
  if(!d||d.schema_version!==1||d.scope!=='twse_intraday_trade_proxy_research_only'||d.rule!=='previous_close_bounded_watch_v1'||!/^[0-9a-f]{40}$/.test(d.release_sha||'')||(!/^[0-9a-f]{40}$/.test(release||'')||d.release_sha!==release)||!/^[0-9a-f]{64}$/.test(d.ledger_sha256||'')||d.source!=='https://mis.twse.com.tw/stock/api/getStockInfo.jsp'||!stamp(d.generated_at)||Date.parse(d.generated_at)>now+60000)return null;
- if(['real_orders','execution_verified','production_eligible','portfolio_performance_verified'].some(k=>d[k]!==false)||![d.observed_sessions,d.observed_frames,d.last_frame_count,d.watch_count,d.marks_count,d.completed_proxy_trials].every(n)||d.observed_frames<d.observed_sessions||d.observed_frames>d.observed_sessions*24||d.last_frame_count>Math.min(24,d.observed_frames)||d.watch_count>10||d.marks_count>d.watch_count||d.completed_proxy_trials>Math.max(0,d.observed_frames-2)||!codes(d.pick_codes)||d.pick_codes.length>d.marks_count)return null;
+ if(['real_orders','execution_verified','production_eligible','portfolio_performance_verified'].some(k=>d[k]!==false)||![d.observed_sessions,d.observed_frames,d.last_frame_count,d.watch_count,d.marks_count,d.completed_proxy_trials].every(n)||d.observed_frames<d.observed_sessions||d.observed_frames>d.observed_sessions*24||d.last_frame_count>Math.min(24,d.observed_frames)||d.watch_count>20||d.marks_count>d.watch_count||d.completed_proxy_trials>Math.max(0,d.observed_frames-2)||!codes(d.pick_codes)||d.pick_codes.length>d.marks_count)return null;
+ const v2=d.watch_selection_rule==='prior_close_diverse_watch_v2';
+ const noMarket=[d.watch_market_covered,d.watch_market_universe,d.watch_eligible_count].every(x=>x===null);
+ if(!d.observed_sessions){if(d.watch_selection_rule!==null||d.watch_min_marks!==0||!noMarket)return null;}
+ else if(v2){
+  if(![d.watch_market_covered,d.watch_market_universe,d.watch_eligible_count].every(n)||d.watch_market_covered<30||d.watch_market_covered>d.watch_market_universe||d.watch_market_covered*5<d.watch_market_universe*3||d.watch_eligible_count>d.watch_market_covered||d.watch_count!==Math.min(20,d.watch_eligible_count)||d.watch_min_marks!==Math.ceil(d.watch_count*.8))return null;
+ }else if(d.watch_selection_rule!=='previous_close_bounded_watch_v1'||d.watch_count>10||d.watch_min_marks!==d.watch_count||!noMarket)return null;
  if(d.virtual_cash_per_trial!==100000||d.slot_budget!==10000||d.max_plan_allocation!==50000||d.planned_budget_cap!==d.pick_codes.length*10000||d.unallocated_budget!==100000-d.planned_budget_cap)return null;
  if(d.completed_proxy_trials?!Number.isSafeInteger(d.last_proxy_pnl):d.last_proxy_pnl!==null)return null;
  const checkPolicy=(p,count)=>{
@@ -583,10 +589,10 @@ function dailyIntradayEvidence(d,release,now){
  else if(d.completed_matched_pairs!==0)return null;
  if(!d.observed_sessions){if(d.last_day!==null||d.last_observed_at!==null||d.observed_frames||d.last_frame_count||d.watch_count||d.marks_count||d.pick_codes.length||d.previous_picks!==null||d.plan_state!=='waiting_first_observation'||last!==null)return null;return d;}
  if(!day(d.last_day)||!stamp(d.last_observed_at)||localDay(d.last_observed_at)!==d.last_day||Date.parse(d.last_observed_at)>Math.min(now+60000,Date.parse(d.generated_at))||!d.last_frame_count||!d.watch_count||!d.marks_count||(d.last_frame_count>1?!codes(d.previous_picks):d.previous_picks!==null))return null;
- if(d.plan_state==='research_plan'){if(!d.pick_codes.length||d.marks_count!==d.watch_count)return null;}
- else if(d.plan_state==='observe_incomplete'){if(d.pick_codes.length||d.marks_count>=d.watch_count)return null;}
- else if(d.plan_state==='observe_risk_or_no_candidate'){if(d.pick_codes.length||d.marks_count!==d.watch_count)return null;}
- else if(d.plan_state==='observe_policy_paused'){if(d.pick_codes.length||d.marks_count!==d.watch_count||last?.selected!=='observe')return null;}
+ if(d.plan_state==='research_plan'){if(!d.pick_codes.length||d.marks_count<d.watch_min_marks)return null;}
+ else if(d.plan_state==='observe_incomplete'){if(d.pick_codes.length||d.marks_count>=d.watch_min_marks)return null;}
+ else if(d.plan_state==='observe_risk_or_no_candidate'){if(d.pick_codes.length||d.marks_count<d.watch_min_marks)return null;}
+ else if(d.plan_state==='observe_policy_paused'){if(d.pick_codes.length||d.marks_count<d.watch_min_marks||last?.selected!=='observe')return null;}
  else return null;
  if(last?.selected==='observe'&&!['observe_incomplete','observe_policy_paused'].includes(d.plan_state))return null;
  return d;
@@ -796,6 +802,10 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
   if(d.observed_sessions){
    const observed=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(d.last_observed_at));
    add('p','最近已核驗觀察 '+observed+'（非即時行情）｜報價 '+d.marks_count+'／'+d.watch_count+' 檔',intradayPanel);
+   if(d.watch_selection_rule==='prior_close_diverse_watch_v2'){
+    add('p','前日可核驗上市行情 '+d.watch_market_covered+'／'+d.watch_market_universe+' 檔；符合非極端波動篩選 '+d.watch_eligible_count+' 檔',intradayPanel);
+    add('p','盤中分散觀察 '+d.watch_count+' 檔（至少 '+d.watch_min_marks+' 檔新鮮報價才調整；非全市場即時排行）',intradayPanel);
+   }
    add('p','當時候選：'+(d.pick_codes.join('、')||'無；觀望'),intradayPanel);
    if(d.previous_picks!==null){const added=d.pick_codes.filter(k=>!d.previous_picks.includes(k)),removed=d.previous_picks.filter(k=>!d.pick_codes.includes(k));add('p','與同日前次比較：新增 '+(added.join('、')||'無')+'｜移除 '+(removed.join('、')||'無'),intradayPanel);}
    add('p','當時虛擬配置上限 '+d.planned_budget_cap.toLocaleString('zh-TW')+' 元｜未配置預算 '+d.unallocated_budget.toLocaleString('zh-TW')+' 元（非實際成交）',intradayPanel);
