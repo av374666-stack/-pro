@@ -60,6 +60,12 @@ jobs:
       - run: python scripts/release_evidence.py --self-test
       - run: python scripts/intraday_quotes.py
       - run: python scripts/forward_model.py
+      - name: Verify independent listed research output against retained archive
+        env:
+          RESEARCH_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          python scripts/listed_archive_research.py --self-test
+          python scripts/listed_archive_research.py --mobile-output "$RUNNER_TEMP/listed-forecast-research.json" --release-sha "$RESEARCH_SHA"
       - run: python scripts/navigation_engine.py
       - run: node tests/listed-navigation.cjs
       - name: Verify lossless current listed financial projection against archived data
@@ -152,6 +158,18 @@ jobs:
           node -e 'const fs=require("node:fs"); const r=JSON.parse(fs.readFileSync(process.argv[1])); if(!require("./scripts/listed-navigation-core.js").listedReference(r,new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())))process.exit(1); console.log("Staged current identities:",r.count)' "$RUNNER_TEMP/site/data/listed-ordinary-reference.json"
       - name: Stage lossless current listed financial projection without changing archive
         run: python scripts/listed_financial_projection.py --source "$RUNNER_TEMP/site/data/fundamentals.json" --output "$RUNNER_TEMP/site/data/listed-fundamentals.json"
+      - name: Stage independently calculated listed research evidence
+        run: |
+          python scripts/listed_archive_research.py --archive "$RUNNER_TEMP/site/data/backtest/raw/twse" --mobile-output "$RUNNER_TEMP/site/data/listed-forecast-research.json" --release-sha "$RELEASE_SHA"
+          python - <<'PY'
+          import os,json,hashlib
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"site"
+          manifest=root/"release-version.json"
+          value=json.loads(manifest.read_text())
+          value["listed_research_sha256"]=hashlib.sha256((root/"data/listed-forecast-research.json").read_bytes()).hexdigest()
+          manifest.write_text(json.dumps(value))
+          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/site
@@ -200,6 +218,9 @@ jobs:
           financial_path = 'data/listed-fundamentals.json'
           with open(os.path.join(os.environ['RUNNER_TEMP'],'site',financial_path),'rb') as f:
               expected_financial = hashlib.sha256(f.read()).hexdigest()
+          research_path = 'data/listed-forecast-research.json'
+          with open(os.path.join(os.environ['RUNNER_TEMP'],'site',research_path),'rb') as f:
+              expected_research = hashlib.sha256(f.read()).hexdigest()
           for attempt in range(12):
               try:
                   def read(path):
@@ -210,10 +231,12 @@ jobs:
                   actual = hashlib.sha256(read('index.html')).hexdigest()
                   actual_reference = hashlib.sha256(read(reference_path)).hexdigest()
                   actual_financial = hashlib.sha256(read(financial_path)).hexdigest()
-                  if version['sha'] == sha and version['index_sha256'] == expected == actual and actual_reference == expected_reference and actual_financial == expected_financial:
+                  actual_research = hashlib.sha256(read(research_path)).hexdigest()
+                  if version['sha'] == sha and version['index_sha256'] == expected == actual and actual_reference == expected_reference and actual_financial == expected_financial and version.get('listed_research_sha256') == expected_research == actual_research:
                       print('Public release verified:', sha)
                       print('Public listed reference SHA256 verified:', actual_reference)
                       print('Public listed financial projection SHA256 verified:', actual_financial)
+                      print('Public listed research SHA256 verified:', actual_research)
                       break
               except Exception as exc:
                   print(type(exc).__name__, str(exc))
@@ -258,4 +281,8 @@ jobs:
             EXPECTED_SHA="$RELEASE_SHA"
           fi
           unset GH_TOKEN
-          python tests/live-mobile.py --sha "$EXPECTED_SHA"
+          if [ "$EVENT_NAME" = pull_request ]; then
+            python tests/live-mobile.py --sha "$EXPECTED_SHA"
+          else
+            python tests/live-mobile.py --sha "$EXPECTED_SHA" --require-research
+          fi
