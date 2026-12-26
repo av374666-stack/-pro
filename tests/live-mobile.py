@@ -14,7 +14,7 @@ BASE = "https://av374666-stack.github.io/-pro/"
 KEYS = ("zhifuHoldings", "zhifuClosed", "zhifuSyncedTradesV1", "daily-execution-ledger-v1")
 CAPITAL = Decimal("100000")
 
-def verify(browser, sha, require_research=False, require_autopilot=False):
+def verify(browser, sha, require_research=False, require_autopilot=False, require_intraday=False):
     assert re.fullmatch(r"[0-9a-f]{40}", sha), "expected full revision"
     context = browser.new_context(viewport={"width":393,"height":873}, is_mobile=True,
         has_touch=True, device_scale_factor=2.75, timezone_id="Asia/Taipei",
@@ -25,6 +25,7 @@ def verify(browser, sha, require_research=False, require_autopilot=False):
         manifest = version.json()
         assert manifest["sha"] == sha, "public release does not match expected SHA"
         if require_autopilot: assert re.fullmatch(r"[0-9a-f]{64}",manifest.get("listed_autopilot_sha256","")), "autopilot digest absent"
+        if require_intraday: assert re.fullmatch(r"[0-9a-f]{64}",manifest.get("listed_intraday_sha256","")), "intraday digest absent"
         if require_research: assert re.fullmatch(r"[0-9a-f]{64}",manifest.get("listed_research_sha256","")), "research digest absent"
         context.add_init_script("""if (location.origin === 'https://av374666-stack.github.io') {
           for (const key of ['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1','daily-execution-ledger-v1'])
@@ -82,6 +83,22 @@ def verify(browser, sha, require_research=False, require_autopilot=False):
             assert responses.get("listed-autopilot-status.json")==200
             page.locator(".daily-shadow-fold summary").click()
             print("PASS public autonomous virtual driving:",auto["state"],"market",auto["market_date"],"coverage",auto["covered"],auto["universe"],"captured days",auto["captured_days"],"paired",auto["paired_trials"])
+        if manifest.get("listed_intraday_sha256"):
+            evidence=context.request.get(BASE+"data/listed-intraday-status.json?release="+sha,timeout=30000)
+            assert evidence.ok and hashlib.sha256(evidence.body()).hexdigest()==manifest["listed_intraday_sha256"]
+            intraday=evidence.json()
+            assert intraday["release_sha"]==sha and intraday["real_orders"] is False and intraday["production_eligible"] is False
+            expect(page.locator(".daily-intraday-brief")).to_be_visible(timeout=30000)
+            page.locator(".daily-shadow-fold summary").click()
+            panel=page.locator(".daily-intraday-panel")
+            expect(panel).to_have_attribute("data-status","verified-intraday-only",timeout=30000)
+            expect(panel).to_contain_text("不自動下單")
+            if not intraday["observed_sessions"]:
+                expect(panel).to_contain_text("等待首筆有效盤中觀察")
+                expect(panel).to_contain_text("尚無完成試驗，不顯示損益")
+            assert responses.get("listed-intraday-status.json")==200
+            page.locator(".daily-shadow-fold summary").click()
+            print("PASS public intraday evidence:",intraday["plan_state"],"days",intraday["observed_sessions"],"frames",intraday["observed_frames"],"proxy trials",intraday["completed_proxy_trials"])
         if manifest.get("listed_research_sha256"):
             evidence=context.request.get(BASE+"data/listed-forecast-research.json?release="+sha,timeout=30000)
             assert evidence.ok and hashlib.sha256(evidence.body()).hexdigest()==manifest["listed_research_sha256"]
@@ -107,10 +124,11 @@ if __name__ == "__main__":
     parser.add_argument("--sha",required=True)
     parser.add_argument("--require-research",action="store_true")
     parser.add_argument("--require-autopilot",action="store_true")
+    parser.add_argument("--require-intraday",action="store_true")
     args=parser.parse_args()
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
         try:
-            verify(browser,args.sha,args.require_research,args.require_autopilot)
+            verify(browser,args.sha,args.require_research,args.require_autopilot,args.require_intraday)
         finally:
             browser.close()

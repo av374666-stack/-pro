@@ -186,14 +186,48 @@ def report(state,now):
             "max_plan_allocation":SLOT*5,"real_orders":False,"execution_verified":False,
             "production_eligible":False,"portfolio_performance_verified":False}
 
+def mobile_summary(state, now, release_sha):
+    """Recompute read-only display evidence from the immutable isolated ledger."""
+    import re
+    if not re.fullmatch(r"[0-9a-f]{40}", release_sha or ""):
+        raise ValueError("Release SHA required")
+    base=report(state,now)
+    days=state["sessions"]
+    latest=days[-1] if days else None
+    frames=latest["frames"] if latest else []
+    last=frames[-1] if frames else None
+    picks=last["plan"]["picks"] if last else []
+    return {"schema_version":1,"scope":SCOPE,"rule":RULE,"release_sha":release_sha,
+            "generated_at":now.astimezone(close.TZ).isoformat(),"source":mis.SOURCE,"ledger_sha256":close.digest(state),
+            "observed_sessions":base["observed_sessions"],"observed_frames":sum(len(d["frames"]) for d in days),
+            "last_day":base["last_day"],"last_observed_at":last["observed_at"] if last else None,
+            "last_frame_count":len(frames),"watch_count":len(latest["watch"]["rows"]) if latest else 0,
+            "marks_count":len(last["marks"]) if last else 0,
+            "plan_state":last["plan"]["state"] if last else "waiting_first_observation",
+            "pick_codes":picks,"previous_picks":frames[-2]["plan"]["picks"] if len(frames)>1 else None,
+            "completed_proxy_trials":base["completed_proxy_trials"],"last_proxy_pnl":base["last_proxy_pnl"],
+            "virtual_cash_per_trial":CASH,"slot_budget":SLOT,"max_plan_allocation":SLOT*5,
+            "planned_budget_cap":SLOT*len(picks),"unallocated_budget":CASH-SLOT*len(picks),
+            "real_orders":False,"execution_verified":False,"production_eligible":False,
+            "portfolio_performance_verified":False}
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--ledger",type=Path,default=Path("data/listed-intraday.json"))
     p.add_argument("--snapshot",type=Path,default=Path("data/quotes.json"))
+    p.add_argument("--summary",type=Path)
+    p.add_argument("--release-sha")
     args=p.parse_args()
+    if bool(args.summary)!=bool(args.release_sha):
+        p.error("summary and release-sha must be supplied together")
     now=dt.datetime.now(close.TZ)
     state=json.loads(args.ledger.read_text()) if args.ledger.exists() else empty()
     validate(state,now)
+    if args.summary:
+        result=mobile_summary(state,now,args.release_sha)
+        args.summary.write_bytes(close.canonical(result))
+        print(json.dumps(result,ensure_ascii=False))
+        return
     if not session(now):
         print("TWSE intraday: outside regular observation window; no new observation")
         return
