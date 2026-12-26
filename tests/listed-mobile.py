@@ -81,19 +81,25 @@ def scenario(browser, case):
             paired_trials=0,last_result=None,virtual_cash=100000,max_trial_allocation=50000,last_selected_count=0,
             production_eligible=case=="autopilot-invalid",real_orders=False,execution_verified=False,corporate_actions_verified=False,
             portfolio_performance_verified=False)
-    if case in ("intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release"):
+    if case in ("intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-adaptive-paused","intraday-adaptive-invalid"):
         observed=today-timedelta(days=1)
         while observed.weekday()>=5: observed-=timedelta(days=1)
         has=case!="intraday-empty"
+        adaptive_case=case.startswith("intraday-adaptive-")
+        warm=dict(selected="momentum",reason="warmup",paired_count=0,mean_proxy_pnl=dict(momentum=None,gentle=None))
+        paused=dict(selected="observe",reason="both_nonpositive",paired_count=5,mean_proxy_pnl=dict(momentum=-300,gentle=-100))
         instant=datetime.now(ZoneInfo("Asia/Taipei")).isoformat()
         data["listed-intraday-status.json"]=dict(schema_version=1,scope="twse_intraday_trade_proxy_research_only",
             rule="previous_close_bounded_watch_v1",release_sha=("b" if case=="intraday-wrong-release" else "a")*40,generated_at=instant,
             source="https://mis.twse.com.tw/stock/api/getStockInfo.jsp",ledger_sha256="c"*64,
-            observed_sessions=1 if has else 0,observed_frames=3 if has else 0,last_day=observed.isoformat() if has else None,
-            last_observed_at=observed.isoformat()+"T10:00:00+08:00" if has else None,last_frame_count=3 if has else 0,
-            watch_count=5 if has else 0,marks_count=5 if has else 0,plan_state="observe_risk_or_no_candidate" if has else "waiting_first_observation",
+            observed_sessions=1 if has else 0,observed_frames=(16 if adaptive_case else 3) if has else 0,last_day=observed.isoformat() if has else None,
+            last_observed_at=observed.isoformat()+"T10:00:00+08:00" if has else None,last_frame_count=(16 if adaptive_case else 3) if has else 0,
+            watch_count=(10 if adaptive_case else 5) if has else 0,marks_count=(10 if adaptive_case else 5) if has else 0,plan_state=("observe_policy_paused" if adaptive_case else "observe_risk_or_no_candidate") if has else "waiting_first_observation",
             pick_codes=[],previous_picks=["1001","1002"] if has else None,completed_proxy_trials=1 if has else 0,
-            last_proxy_pnl=-200 if has else None,virtual_cash_per_trial=100000,slot_budget=10000,max_plan_allocation=50000,
+            last_proxy_pnl=-200 if has else None,adaptive_rule="matched_nonoverlap_pair_v1",completed_matched_pairs=5 if adaptive_case else 0,
+            next_policy=(dict(paused,selected="gentle") if case=="intraday-adaptive-invalid" else paused) if adaptive_case else warm,
+            last_decision_policy=paused if adaptive_case else warm if has else None,
+            virtual_cash_per_trial=100000,slot_budget=10000,max_plan_allocation=50000,
             planned_budget_cap=0,unallocated_budget=100000,real_orders=case=="intraday-invalid",execution_verified=False,
             production_eligible=False,portfolio_performance_verified=False)
     requested=[]
@@ -127,7 +133,7 @@ def scenario(browser, case):
     money=page.get_by_placeholder("請輸入可用現金")
     money.fill("100000")
     money.press("Tab")
-    expected=5 if case in ("healthy-listed","held-listed","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-missing") else 2 if case=="insufficient" else 0
+    expected=5 if case in ("healthy-listed","held-listed","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-missing","intraday-adaptive-paused","intraday-adaptive-invalid") else 2 if case=="insufficient" else 0
     status=page.locator(".daily-hero h3").first
     if expected:
         expect(status).to_have_text(f"規則精選 {expected} 檔",timeout=15000)
@@ -368,11 +374,16 @@ def scenario(browser, case):
         page.locator(".daily-shadow-fold summary").click()
         panel=page.locator(".daily-intraday-panel")
         assert "listed-intraday-status.json" in requested
-        if case in ("intraday-empty","intraday-valid"):
+        if case in ("intraday-empty","intraday-valid","intraday-adaptive-paused"):
             expect(panel).to_have_attribute("data-status","verified-intraday-only")
             if case=="intraday-empty":
                 expect(panel).to_contain_text("等待首筆有效盤中觀察")
                 expect(panel).to_contain_text("尚無完成試驗，不顯示損益")
+                expect(panel).to_contain_text("尚無成熟雙策略對照")
+            elif case=="intraday-adaptive-paused":
+                expect(panel).to_contain_text("策略暫停・只觀察")
+                expect(panel).to_contain_text("成熟非重疊對照 5 組")
+                expect(panel).to_contain_text("兩策略成本後平均皆非正")
             else:
                 expect(panel).to_contain_text("風險或無合格候選・觀望")
                 expect(panel).to_contain_text("移除 1001、1002")
@@ -391,6 +402,6 @@ def scenario(browser, case):
 if __name__=="__main__":
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
-        for case in ("healthy-listed","held-listed","held-stale","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-missing","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
+        for case in ("healthy-listed","held-listed","held-stale","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-missing","intraday-adaptive-paused","intraday-adaptive-invalid","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
             scenario(browser,case)
         browser.close()

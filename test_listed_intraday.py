@@ -57,6 +57,66 @@ class Intraday(unittest.TestCase):
             i.mobile_summary(s,c,"wrong")
         with self.assertRaises(ValueError):
             i.mobile_summary(s,b,"b"*40)
+    def test_nonoverlap_matured_pairs_pause_without_lookahead(self):
+        # Six distinct eligible codes per signal ensure different matched arms.
+        # Each triple: committed candidates, future entry, future exit.
+        s=i.empty()
+        for n in range(16):
+            at=self.now+dt.timedelta(minutes=n*15)
+            q=self.quotes(at,102)
+            for j,row in enumerate(q["rows"]):
+                row["price"]=[101.2+j*.20,103.0,101.1][n%3]
+            s,changed=i.advance(s,self.snap,self.ref,q,at,minimum=30)
+            self.assertTrue(changed)
+        frames=s["sessions"][-1]["frames"]
+        self.assertEqual(len(i.paired_history(s["sessions"])),5)
+        self.assertEqual(frames[14]["adaptive"]["policy"]["paired_count"],4)
+        self.assertEqual(frames[15]["adaptive"]["policy"]["paired_count"],5)
+        self.assertEqual(frames[15]["plan"]["state"],"observe_policy_paused")
+        self.assertEqual(frames[15]["plan"]["picks"],[])
+        self.assertTrue(all(frames[15]["adaptive"]["arms"][k] for k in i.ARMS))
+        self.assertLessEqual(max(frames[15]["adaptive"]["policy"]["mean_proxy_pnl"].values()),0)
+        out=i.mobile_summary(s,at,"a"*40)
+        self.assertEqual(out["completed_matched_pairs"],5)
+        self.assertEqual(out["next_policy"]["selected"],"observe")
+        self.assertEqual(out["planned_budget_cap"],0)
+        # Both counterfactual arms continue observing despite paused main.
+        for n in (16,17):
+            at=self.now+dt.timedelta(minutes=n*15)
+            s,changed=self.step(s,at,103 if n==16 else 101.1)
+            self.assertTrue(changed)
+        self.assertEqual(len(i.paired_history(s["sessions"])),6)
+        s["sessions"][0]["frames"][14]["adaptive"]["policy"]["paired_count"]=5
+        with self.assertRaises(ValueError):
+            i.validate(s,at)
+    def test_policy_prefers_gentle_only_with_enough_positive_pairs(self):
+        good={"momentum":-50,"gentle":120}
+        self.assertEqual(i.policy([good]*4)["selected"],"momentum")
+        self.assertEqual(i.policy([good]*5)["selected"],"gentle")
+        self.assertEqual(i.policy([good]*5+[{"momentum":-10,"gentle":0}]*10)["selected"],"observe")
+        self.assertEqual(i.policy([{"momentum":2,"gentle":2}]*5)["selected"],"momentum")
+    def test_adaptive_legacy_compatible_no_retroactive_learning(self):
+        s,_=self.step(i.empty(),self.now,102)
+        f=s["sessions"][0]["frames"][0]
+        del f["adaptive"]  # authentic old v1 format; do not backfill a second arm
+        old=i.close.canonical(f)
+        at=self.now+dt.timedelta(minutes=15)
+        s,_=self.step(s,at,103)
+        self.assertEqual(i.close.canonical(s["sessions"][0]["frames"][0]),old)
+        at+=dt.timedelta(minutes=15)
+        s,_=self.step(s,at,102)
+        self.assertEqual(i.paired_history(s["sessions"]),[])
+        del s["sessions"][0]["frames"][2]["adaptive"]
+        with self.assertRaises(ValueError): i.validate(s,at)
+    def test_identical_arm_sets_never_count_as_matched_trials(self):
+        s=i.empty()
+        for n in range(3):
+            at=self.now+dt.timedelta(minutes=n*15)
+            q=self.quotes(at,102)
+            for row in q["rows"][4:]: row["price"]=100
+            s,ok=i.advance(s,self.snap,self.ref,q,at,minimum=30)
+            self.assertTrue(ok)
+        self.assertEqual(i.paired_history(s["sessions"]),[])
     def test_stale_duplicate_partial_and_unknown(self):
         self.assertEqual(self.step(i.empty(),self.now,102,offset=61),(i.empty(),False))
         q=self.quotes(self.now,102)

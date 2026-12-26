@@ -570,12 +570,25 @@ function dailyIntradayEvidence(d,release,now){
  if(['real_orders','execution_verified','production_eligible','portfolio_performance_verified'].some(k=>d[k]!==false)||![d.observed_sessions,d.observed_frames,d.last_frame_count,d.watch_count,d.marks_count,d.completed_proxy_trials].every(n)||d.observed_frames<d.observed_sessions||d.observed_frames>d.observed_sessions*24||d.last_frame_count>Math.min(24,d.observed_frames)||d.watch_count>10||d.marks_count>d.watch_count||d.completed_proxy_trials>Math.max(0,d.observed_frames-2)||!codes(d.pick_codes)||d.pick_codes.length>d.marks_count)return null;
  if(d.virtual_cash_per_trial!==100000||d.slot_budget!==10000||d.max_plan_allocation!==50000||d.planned_budget_cap!==d.pick_codes.length*10000||d.unallocated_budget!==100000-d.planned_budget_cap)return null;
  if(d.completed_proxy_trials?!Number.isSafeInteger(d.last_proxy_pnl):d.last_proxy_pnl!==null)return null;
- if(!d.observed_sessions){if(d.last_day!==null||d.last_observed_at!==null||d.observed_frames||d.last_frame_count||d.watch_count||d.marks_count||d.pick_codes.length||d.previous_picks!==null||d.plan_state!=='waiting_first_observation')return null;return d;}
+ const checkPolicy=(p,count)=>{
+  if(!p||!n(p.paired_count)||p.paired_count!==count||!p.mean_proxy_pnl)return false;
+  const m=p.mean_proxy_pnl.momentum,g=p.mean_proxy_pnl.gentle,finite=x=>typeof x==='number'&&Number.isFinite(x);
+  if(count?(!finite(m)||!finite(g)):(m!==null||g!==null))return false;
+  const expected=count<5?['momentum','warmup']:Math.max(m,g)<=0?['observe','both_nonpositive']:[m>=g?'momentum':'gentle','paired_cost_comparison'];
+  return p.selected===expected[0]&&p.reason===expected[1];
+ };
+ if(d.adaptive_rule!=='matched_nonoverlap_pair_v1'||!n(d.completed_matched_pairs)||d.completed_matched_pairs>Math.floor(d.observed_frames/3)||!checkPolicy(d.next_policy,Math.min(10,d.completed_matched_pairs)))return null;
+ const last=d.last_decision_policy;
+ if(last!==null){if(!n(last?.paired_count)||!checkPolicy(last,last.paired_count)||last.paired_count>Math.min(10,d.completed_matched_pairs)||last.paired_count<Math.min(10,Math.max(0,d.completed_matched_pairs-1)))return null;}
+ else if(d.completed_matched_pairs!==0)return null;
+ if(!d.observed_sessions){if(d.last_day!==null||d.last_observed_at!==null||d.observed_frames||d.last_frame_count||d.watch_count||d.marks_count||d.pick_codes.length||d.previous_picks!==null||d.plan_state!=='waiting_first_observation'||last!==null)return null;return d;}
  if(!day(d.last_day)||!stamp(d.last_observed_at)||localDay(d.last_observed_at)!==d.last_day||Date.parse(d.last_observed_at)>Math.min(now+60000,Date.parse(d.generated_at))||!d.last_frame_count||!d.watch_count||!d.marks_count||(d.last_frame_count>1?!codes(d.previous_picks):d.previous_picks!==null))return null;
  if(d.plan_state==='research_plan'){if(!d.pick_codes.length||d.marks_count!==d.watch_count)return null;}
  else if(d.plan_state==='observe_incomplete'){if(d.pick_codes.length||d.marks_count>=d.watch_count)return null;}
  else if(d.plan_state==='observe_risk_or_no_candidate'){if(d.pick_codes.length||d.marks_count!==d.watch_count)return null;}
+ else if(d.plan_state==='observe_policy_paused'){if(d.pick_codes.length||d.marks_count!==d.watch_count||last?.selected!=='observe')return null;}
  else return null;
+ if(last?.selected==='observe'&&!['observe_incomplete','observe_policy_paused'].includes(d.plan_state))return null;
  return d;
 }
 function dailyResearchEvidence(d,release,today){
@@ -767,10 +780,19 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
   const d=dailyIntradayEvidence(raw,document.querySelector('meta[name="release-sha"]')?.content||'',Date.now());
   if(!d)throw Error('invalid');
   intradayPanel.replaceChildren();intradayPanel.dataset.status='verified-intraday-only';
-  const state={waiting_first_observation:'等待首筆有效盤中觀察',research_plan:'已記錄虛擬研究計畫',observe_incomplete:'資料不足・觀望',observe_risk_or_no_candidate:'風險或無合格候選・觀望'}[d.plan_state];
+  const state={waiting_first_observation:'等待首筆有效盤中觀察',research_plan:'已記錄虛擬研究計畫',observe_incomplete:'資料不足・觀望',observe_risk_or_no_candidate:'風險或無合格候選・觀望',observe_policy_paused:'策略暫停・只觀察'}[d.plan_state];
   intradayBrief.textContent='盤中｜'+(!d.observed_sessions?state:'最近紀錄 '+d.last_day+'｜'+state);
   add('strong',state,intradayPanel);
   add('p','盤中樣本 '+d.observed_sessions+' 日／'+d.observed_frames+' 筆｜完成獨立代理試驗 '+d.completed_proxy_trials+' 組',intradayPanel);
+  const policyNames={momentum:'較強動能',gentle:'溫和動能',observe:'暫停虛擬投入'};
+  const reasons={warmup:'暖機，至少5組完整對照後才切換',both_nonpositive:'兩策略成本後平均皆非正',paired_cost_comparison:'按近期完整對照選擇'};
+  const next=d.next_policy,last=d.last_decision_policy;
+  add('strong','盤中自主精進｜'+policyNames[next.selected],intradayPanel);
+  add('p','成熟非重疊對照 '+d.completed_matched_pairs+' 組｜近期採用 '+next.paired_count+' 組｜'+reasons[next.reason],intradayPanel);
+  if(next.paired_count)add('p','成本後對照平均：較強 '+next.mean_proxy_pnl.momentum.toLocaleString('zh-TW')+' 元｜溫和 '+next.mean_proxy_pnl.gentle.toLocaleString('zh-TW')+' 元（研究代理）',intradayPanel);
+  else add('p','尚無成熟雙策略對照，不顯示比較損益。',intradayPanel);
+  if(last)add('p','最近已記錄決策：'+policyNames[last.selected]+'｜'+reasons[last.reason],intradayPanel);
+  add('p','兩策略使用相同風險帶及獨立虛擬額度，只比較不同組合的完整同日、非重疊前向樣本；即使主策略暫停，仍持續雙策略對照。',intradayPanel).className='daily-note';
   if(d.observed_sessions){
    const observed=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(d.last_observed_at));
    add('p','最近已核驗觀察 '+observed+'（非即時行情）｜報價 '+d.marks_count+'／'+d.watch_count+' 檔',intradayPanel);
