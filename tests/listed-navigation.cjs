@@ -73,7 +73,7 @@ const end=html.indexOf("// Live trades: personal",start);
 const gateLine=html.match(/^function dailyJointEligible\(.*$/m);
 assert.ok(start>=0&&end>start&&gateLine,"inline paper engine missing");
 const paper=vm.runInNewContext(html.slice(start,end)+"\n"+gateLine[0]+
-  "\n({dailyScenario,dailyPaperCreate,dailyPaperReplay,dailyPaperBook,dailyPaperBookAdd,dailyPaperBookAdvance,dailyPaperBookSummary,dailyHoldingComparison,dailyResearchEvidence})");
+  "\n({dailyScenario,dailyPaperCreate,dailyPaperReplay,dailyPaperBook,dailyPaperBookAdd,dailyPaperBookAdvance,dailyPaperBookSummary,dailyHoldingComparison,dailyResearchEvidence,dailyIntradayEvidence})");
 const makePlan=(day,capital,code="2330")=>paper.dailyPaperCreate(day,capital,[{code,label:"fixture",short:true,
   model:paper.dailyScenario(100,10,15,capital,true)}],.002);
 const legacy=makePlan("2026-12-21",100000);
@@ -154,3 +154,23 @@ for(const bad of [{...rEvidence,production_eligible:true},{...rEvidence,release_
  {...rEvidence,horizons:[{...rH(5,2),status:"research_beats_baselines"},rH(20),rH(126)]},
  {...rEvidence,horizons:[{...rH(5),mae:0},rH(20),rH(126)]}])assert.equal(validateResearch(bad),null);
 console.log("Independent listed research: release binding, insufficient data, and fail-closed production gate PASS (synthetic)");
+
+// Independently validate the release-bound mobile projection, not a live signal.
+const ie={schema_version:1,scope:"twse_intraday_trade_proxy_research_only",rule:"previous_close_bounded_watch_v1",
+ release_sha:"a".repeat(40),ledger_sha256:"b".repeat(64),generated_at:"2026-12-28T11:00:00+08:00",
+ source:"https://mis.twse.com.tw/stock/api/getStockInfo.jsp",observed_sessions:0,observed_frames:0,last_day:null,last_observed_at:null,
+ last_frame_count:0,watch_count:0,marks_count:0,plan_state:"waiting_first_observation",pick_codes:[],previous_picks:null,
+ completed_proxy_trials:0,last_proxy_pnl:null,virtual_cash_per_trial:100000,slot_budget:10000,max_plan_allocation:50000,
+ planned_budget_cap:0,unallocated_budget:100000,real_orders:false,execution_verified:false,production_eligible:false,portfolio_performance_verified:false};
+const checked=d=>paper.dailyIntradayEvidence(d,"a".repeat(40),Date.parse("2026-12-28T11:01:00+08:00"));
+assert.equal(checked(ie),ie);
+const iRecord={...ie,observed_sessions:1,observed_frames:3,last_day:"2026-12-28",last_observed_at:"2026-12-28T10:30:00+08:00",
+ last_frame_count:3,watch_count:5,marks_count:5,plan_state:"research_plan",pick_codes:["2330"],previous_picks:["2317"],
+ completed_proxy_trials:1,last_proxy_pnl:-200,planned_budget_cap:10000,unallocated_budget:90000};
+assert.equal(checked(iRecord),iRecord);
+for(const bad of [{...ie,real_orders:true},{...ie,last_proxy_pnl:0},{...ie,release_sha:"b".repeat(40)},
+ {...iRecord,last_observed_at:"2026-12-28T12:00:00+08:00"},{...iRecord,marks_count:4},
+ {...iRecord,pick_codes:["2330","2330"]},{...iRecord,unallocated_budget:100000},{...iRecord,previous_picks:null},
+ {...iRecord,completed_proxy_trials:2},{...iRecord,source:"https://example.invalid"},{...iRecord,production_eligible:true}])assert.equal(checked(bad),null);
+assert.equal(paper.dailyIntradayEvidence(iRecord,"",Date.parse("2026-12-28T11:01:00+08:00")),null);
+console.log("Intraday mobile summary: empty, risk gate, release binding, timestamps, budget and proxy outcomes PASS (synthetic)");

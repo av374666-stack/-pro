@@ -81,6 +81,21 @@ def scenario(browser, case):
             paired_trials=0,last_result=None,virtual_cash=100000,max_trial_allocation=50000,last_selected_count=0,
             production_eligible=case=="autopilot-invalid",real_orders=False,execution_verified=False,corporate_actions_verified=False,
             portfolio_performance_verified=False)
+    if case in ("intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release"):
+        observed=today-timedelta(days=1)
+        while observed.weekday()>=5: observed-=timedelta(days=1)
+        has=case!="intraday-empty"
+        instant=datetime.now(ZoneInfo("Asia/Taipei")).isoformat()
+        data["listed-intraday-status.json"]=dict(schema_version=1,scope="twse_intraday_trade_proxy_research_only",
+            rule="previous_close_bounded_watch_v1",release_sha=("b" if case=="intraday-wrong-release" else "a")*40,generated_at=instant,
+            source="https://mis.twse.com.tw/stock/api/getStockInfo.jsp",ledger_sha256="c"*64,
+            observed_sessions=1 if has else 0,observed_frames=3 if has else 0,last_day=observed.isoformat() if has else None,
+            last_observed_at=observed.isoformat()+"T10:00:00+08:00" if has else None,last_frame_count=3 if has else 0,
+            watch_count=5 if has else 0,marks_count=5 if has else 0,plan_state="observe_risk_or_no_candidate" if has else "waiting_first_observation",
+            pick_codes=[],previous_picks=["1001","1002"] if has else None,completed_proxy_trials=1 if has else 0,
+            last_proxy_pnl=-200 if has else None,virtual_cash_per_trial=100000,slot_budget=10000,max_plan_allocation=50000,
+            planned_budget_cap=0,unallocated_budget=100000,real_orders=case=="intraday-invalid",execution_verified=False,
+            production_eligible=False,portfolio_performance_verified=False)
     requested=[]
     def route(r):
         u=urlsplit(r.request.url)
@@ -88,7 +103,10 @@ def scenario(browser, case):
             return r.abort()
         path=u.path.lstrip("/") or "index.html"
         if path in ("index.html","scripts/shadow-model-core.js","scripts/listed-navigation-core.js"):
-            return r.fulfill(status=200,content_type="text/html" if path.endswith(".html") else "application/javascript",body=(ROOT/path).read_text(encoding="utf-8"))
+            body=(ROOT/path).read_text(encoding="utf-8")
+            if path=="index.html" and case.startswith("intraday-"):
+                body=body.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="release-sha" content="'+"a"*40+'">',1)
+            return r.fulfill(status=200,content_type="text/html" if path.endswith(".html") else "application/javascript",body=body)
         if path.startswith("data/"):
             name=path.split("/",1)[1]
             requested.append(name)
@@ -109,7 +127,7 @@ def scenario(browser, case):
     money=page.get_by_placeholder("請輸入可用現金")
     money.fill("100000")
     money.press("Tab")
-    expected=5 if case in ("healthy-listed","held-listed","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing") else 2 if case=="insufficient" else 0
+    expected=5 if case in ("healthy-listed","held-listed","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-missing") else 2 if case=="insufficient" else 0
     status=page.locator(".daily-hero h3").first
     if expected:
         expect(status).to_have_text(f"規則精選 {expected} 檔",timeout=15000)
@@ -345,6 +363,24 @@ def scenario(browser, case):
             expect(panel).to_contain_text("不自動下單")
         else:
             expect(panel).to_have_attribute("data-status","unavailable")
+    if case.startswith("intraday-"):
+        expect(page.locator(".daily-intraday-brief")).to_be_visible()
+        page.locator(".daily-shadow-fold summary").click()
+        panel=page.locator(".daily-intraday-panel")
+        assert "listed-intraday-status.json" in requested
+        if case in ("intraday-empty","intraday-valid"):
+            expect(panel).to_have_attribute("data-status","verified-intraday-only")
+            if case=="intraday-empty":
+                expect(panel).to_contain_text("等待首筆有效盤中觀察")
+                expect(panel).to_contain_text("尚無完成試驗，不顯示損益")
+            else:
+                expect(panel).to_contain_text("風險或無合格候選・觀望")
+                expect(panel).to_contain_text("移除 1001、1002")
+                expect(panel).to_contain_text("-200 元")
+                expect(panel).to_contain_text("非即時行情")
+        else:
+            expect(panel).to_have_attribute("data-status","unavailable")
+            expect(panel).not_to_contain_text("-200 元")
     assert "listed-fundamentals.json" in requested
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile body overflows viewport"
     assert page.evaluate("JSON.parse(localStorage.getItem('zhifuHoldings'))")==fixture_holdings, "personal holdings fixture modified"
@@ -355,6 +391,6 @@ def scenario(browser, case):
 if __name__=="__main__":
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
-        for case in ("healthy-listed","held-listed","held-stale","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
+        for case in ("healthy-listed","held-listed","held-stale","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-missing","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
             scenario(browser,case)
         browser.close()
