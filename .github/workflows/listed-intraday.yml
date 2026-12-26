@@ -1,0 +1,60 @@
+name: Listed intraday shadow driving
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/listed_intraday.py','test_listed_intraday.py','scripts/intraday_quotes.py','scripts/listed_autopilot.py','scripts/listed_universe.py','scripts/paper_execution_core.py','scripts/paper_live.py','.github/workflows/listed-intraday.yml']
+  pull_request:
+    branches: [main]
+    paths: ['scripts/listed_intraday.py','test_listed_intraday.py','scripts/intraday_quotes.py','scripts/listed_autopilot.py','scripts/listed_universe.py','scripts/paper_execution_core.py','scripts/paper_live.py','.github/workflows/listed-intraday.yml']
+  schedule:
+    # Taiwan regular session; no schedule implies a quote or an exact start.
+    - cron: '0,30 1-5 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: listed-intraday-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest test_listed_intraday test_listed_autopilot -v
+      - run: python scripts/intraday_quotes.py
+  capture:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Observe current TWSE trade proxies, only inside the regular session
+        run: python -m scripts.listed_intraday
+      - name: Publish only isolated research ledger
+        run: |
+          if [ ! -f data/listed-intraday.json ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/listed-intraday.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Record prospective TWSE intraday shadow observation"
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then git rebase --abort || true; exit 1; fi
+            if git push origin HEAD:main; then exit 0; fi
+            sleep $((5 * attempt))
+          done
+          exit 1

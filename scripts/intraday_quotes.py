@@ -4,7 +4,7 @@ import math
 import json
 import urllib.request
 from zoneinfo import ZoneInfo
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 TZ=ZoneInfo("Asia/Taipei")
 SOURCE="https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
 
@@ -31,7 +31,13 @@ def fetch_quotes(channels):
     url=SOURCE+"?"+urlencode({"ex_ch":"|".join(channels),"json":1,"delay":0})
     req=urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"Mozilla/5.0"})
     with urllib.request.urlopen(req,timeout=15) as response:
-        payload=json.load(response)
+        destination=urlsplit(response.geturl())
+        if (destination.scheme,destination.netloc,destination.path)!=("https","mis.twse.com.tw","/stock/api/getStockInfo.jsp"):
+            raise ValueError("Unexpected quote destination")
+        raw=response.read(2_000_001)
+        if len(raw)>2_000_000:
+            raise ValueError("Oversized quote response")
+        payload=json.loads(raw)
     now=dt.datetime.now(TZ)
     rows=[q for r in payload.get("msgArray",[]) if (q:=normalize(r,now)) and q["market"]+"_"+q["code"]+".tw" in channels]
     return dict(as_of=now.isoformat(),requested=len(channels),fresh=len(rows),rows=rows,automatic_orders=False)
@@ -47,3 +53,4 @@ if __name__=="__main__":
     print("Intraday freshness tests passed")
     if "--probe" in sys.argv:
         print(json.dumps(fetch_quotes(["tse_2330.tw","tse_0050.tw","otc_6488.tw"]),ensure_ascii=False))
+
