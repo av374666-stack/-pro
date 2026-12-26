@@ -73,7 +73,7 @@ const end=html.indexOf("// Live trades: personal",start);
 const gateLine=html.match(/^function dailyJointEligible\(.*$/m);
 assert.ok(start>=0&&end>start&&gateLine,"inline paper engine missing");
 const paper=vm.runInNewContext(html.slice(start,end)+"\n"+gateLine[0]+
-  "\n({dailyScenario,dailyPaperCreate,dailyPaperReplay,dailyPaperBook,dailyPaperBookAdd,dailyPaperBookAdvance,dailyPaperBookSummary,dailyHoldingComparison})");
+  "\n({dailyScenario,dailyPaperCreate,dailyPaperReplay,dailyPaperBook,dailyPaperBookAdd,dailyPaperBookAdvance,dailyPaperBookSummary,dailyHoldingComparison,dailyResearchEvidence})");
 const makePlan=(day,capital,code="2330")=>paper.dailyPaperCreate(day,capital,[{code,label:"fixture",short:true,
   model:paper.dailyScenario(100,10,15,capital,true)}],.002);
 const legacy=makePlan("2026-12-21",100000);
@@ -138,3 +138,19 @@ assert.ok(hcStale.rows.every(h=>h.pnl===null&&h.horizons.every(m=>m.rank===null)
 const hcDup=paper.dailyHoldingComparison(hcHoldings,{TWSE:{...hcPulse.TWSE,rows:[hc1,hc1,hc2]}},hcCandidates,hcChoices,100000,.002);
 assert.equal(hcDup.rows.find(h=>h.code==="2330").pnl,null);
 console.log("Read-only listed holding comparison: loss, duplicate holdings, same candidate rank, missing financials, unverified quotes PASS (synthetic)");
+
+// Release binding and fail-closed independent-horizon evidence.
+const rH=(sessions,n=0)=>({sessions,complete_segments:n?1:0,date_folds:n?30:0,oos_folds:n,
+oos_rows:n?3000:0,missing_oos_rows:n?5:0,mae:n?.02:null,zero_mae:n?.03:null,momentum_mae:n?.04:null,
+status:n>=20?"research_beats_baselines":"insufficient_independent_folds",required_oos_folds:20,production_eligible:false});
+const rEvidence={schema_version:1,scope:"twse_raw_close_multisegment_research_only",release_sha:"a".repeat(40),
+as_of:"2026-12-26",latest_report:"2026-12-24",verified_reports:100,verified_segments:2,latest_segment_sessions:20,longest_segment_sessions:80,
+historical_membership_verified:false,corporate_actions_verified:false,publication_time_verified:false,net_return_verified:false,
+production_eligible:false,horizons:[rH(5,20),rH(20),rH(126)]};
+const validateResearch=d=>paper.dailyResearchEvidence(d,"a".repeat(40),"2026-12-26");
+assert.equal(validateResearch(rEvidence),rEvidence);
+for(const bad of [{...rEvidence,production_eligible:true},{...rEvidence,release_sha:"b".repeat(40)},
+ {...rEvidence,as_of:"2026-12-27"},{...rEvidence,horizons:[rH(5,20),rH(5),rH(126)]},
+ {...rEvidence,horizons:[{...rH(5,2),status:"research_beats_baselines"},rH(20),rH(126)]},
+ {...rEvidence,horizons:[{...rH(5),mae:0},rH(20),rH(126)]}])assert.equal(validateResearch(bad),null);
+console.log("Independent listed research: release binding, insufficient data, and fail-closed production gate PASS (synthetic)");

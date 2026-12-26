@@ -14,7 +14,7 @@ BASE = "https://av374666-stack.github.io/-pro/"
 KEYS = ("zhifuHoldings", "zhifuClosed", "zhifuSyncedTradesV1", "daily-execution-ledger-v1")
 CAPITAL = Decimal("100000")
 
-def verify(browser, sha):
+def verify(browser, sha, require_research=False):
     assert re.fullmatch(r"[0-9a-f]{40}", sha), "expected full revision"
     context = browser.new_context(viewport={"width":393,"height":873}, is_mobile=True,
         has_touch=True, device_scale_factor=2.75, timezone_id="Asia/Taipei",
@@ -24,6 +24,7 @@ def verify(browser, sha):
         assert version.ok, "release manifest unavailable"
         manifest = version.json()
         assert manifest["sha"] == sha, "public release does not match expected SHA"
+        if require_research: assert re.fullmatch(r"[0-9a-f]{64}",manifest.get("listed_research_sha256","")), "research digest absent"
         context.add_init_script("""if (location.origin === 'https://av374666-stack.github.io') {
           for (const key of ['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1','daily-execution-ledger-v1'])
             if (localStorage.getItem(key) === null) localStorage.setItem(key,'[]');
@@ -68,6 +69,18 @@ def verify(browser, sha):
             assert invested == 0 and remaining == CAPITAL, "unqualified investment"
         for name in ("quotes.json","listed-ordinary-reference.json","listed-fundamentals.json"):
             assert responses.get(name) == 200, f"real public data not loaded: {name}"
+        if manifest.get("listed_research_sha256"):
+            evidence=context.request.get(BASE+"data/listed-forecast-research.json?release="+sha,timeout=30000)
+            assert evidence.ok and hashlib.sha256(evidence.body()).hexdigest()==manifest["listed_research_sha256"]
+            report=evidence.json()
+            assert report["release_sha"]==sha and report["production_eligible"] is False
+            assert [h["sessions"] for h in report["horizons"]]==[5,20,126]
+            page.locator(".daily-shadow-fold summary").click()
+            panel=page.locator(".daily-research-panel")
+            expect(panel).to_have_attribute("data-status","verified-research-only",timeout=30000)
+            expect(panel.locator(".daily-research-horizon")).to_have_count(3)
+            assert responses.get("listed-forecast-research.json")==200
+            print("PASS public independent research evidence:",[(h["sessions"],h["date_folds"],h["oos_folds"]) for h in report["horizons"]],"reports",report["verified_reports"])
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile viewport overflow"
         assert page.evaluate("(keys)=>keys.map(k=>localStorage.getItem(k))",list(KEYS)) == before, "holdings or trade history changed"
         end = context.request.get(BASE+"release-version.json?release="+sha, timeout=30000)
@@ -79,10 +92,11 @@ def verify(browser, sha):
 if __name__ == "__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--sha",required=True)
+    parser.add_argument("--require-research",action="store_true")
     args=parser.parse_args()
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
         try:
-            verify(browser,args.sha)
+            verify(browser,args.sha,args.require_research)
         finally:
             browser.close()

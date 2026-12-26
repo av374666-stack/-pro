@@ -64,6 +64,16 @@ def scenario(browser, case):
     elif case=="invalid-financial-projection": projection["listed_count"]+=1
     data={"quotes.json":quote,"fundamentals.json":{"normalized":financials},"listed-fundamentals.json":projection,
           "paper-shadow.json":{"observations":[]},"listed-ordinary-reference.json":reference}
+    if case in ("research-valid","research-invalid"):
+        def horizon(s,folds=0,oos=0):
+            return dict(sessions=s,complete_segments=1 if folds else 0,date_folds=folds,oos_folds=oos,
+                        oos_rows=900 if oos else 0,missing_oos_rows=5 if oos else 0,
+                        mae=.032 if oos else None,zero_mae=.031 if oos else None,momentum_mae=.05 if oos else None,
+                        status="insufficient_independent_folds",required_oos_folds=20,production_eligible=False)
+        data["listed-forecast-research.json"]=dict(schema_version=1,scope="twse_raw_close_multisegment_research_only",release_sha="a"*40,
+            as_of=day,latest_report=previous,verified_reports=60,verified_segments=2,latest_segment_sessions=20,longest_segment_sessions=40,
+            historical_membership_verified=False,corporate_actions_verified=False,publication_time_verified=False,net_return_verified=False,
+            production_eligible=case=="research-invalid",horizons=[horizon(5,6,3),horizon(20),horizon(126)])
     requested=[]
     def route(r):
         u=urlsplit(r.request.url)
@@ -92,7 +102,7 @@ def scenario(browser, case):
     money=page.get_by_placeholder("請輸入可用現金")
     money.fill("100000")
     money.press("Tab")
-    expected=5 if case in ("healthy-listed","held-listed") else 2 if case=="insufficient" else 0
+    expected=5 if case in ("healthy-listed","held-listed","research-valid","research-invalid","research-missing") else 2 if case=="insufficient" else 0
     status=page.locator(".daily-hero h3").first
     if expected:
         expect(status).to_have_text(f"規則精選 {expected} 檔",timeout=15000)
@@ -305,6 +315,19 @@ def scenario(browser, case):
         expect(page.get_by_role("button",name="今日已建立虛擬實戰",exact=True)).to_be_disabled()
         assert page.evaluate("JSON.parse(localStorage.getItem('daily-paper-closing-v1'))")==saved
 
+    if case.startswith("research-"):
+        page.locator(".daily-shadow-fold summary").click()
+        panel=page.locator(".daily-research-panel")
+        expect(panel).to_be_visible()
+        assert "listed-forecast-research.json" in requested
+        if case=="research-valid":
+            expect(panel).to_have_attribute("data-status","verified-research-only")
+            expect(panel.locator(".daily-research-horizon")).to_have_count(3)
+            expect(panel.locator('[data-sessions="5"]')).to_contain_text("3.20%")
+            expect(panel.locator('[data-sessions="126"]')).to_contain_text("尚無可驗證的樣本外誤差")
+        else:
+            expect(panel).to_have_attribute("data-status","unavailable")
+            expect(panel.locator(".daily-research-horizon")).to_have_count(0)
     assert "listed-fundamentals.json" in requested
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile body overflows viewport"
     assert page.evaluate("JSON.parse(localStorage.getItem('zhifuHoldings'))")==fixture_holdings, "personal holdings fixture modified"
@@ -315,6 +338,6 @@ def scenario(browser, case):
 if __name__=="__main__":
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
-        for case in ("healthy-listed","held-listed","held-stale","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
+        for case in ("healthy-listed","held-listed","held-stale","research-valid","research-invalid","research-missing","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
             scenario(browser,case)
         browser.close()
