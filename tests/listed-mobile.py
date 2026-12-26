@@ -18,9 +18,9 @@ previous=(today-timedelta(days=1)).isoformat()
 def scenario(browser, case):
     context=browser.new_context(viewport={"width":393,"height":873},is_mobile=True,has_touch=True,
                                 device_scale_factor=2.75,timezone_id="Asia/Taipei",service_workers="block")
-    context.add_init_script("""localStorage.setItem('zhifuHoldings','[]');
-        localStorage.setItem('zhifuClosed','[]');
-        localStorage.setItem('zhifuSyncedTradesV1','[]');""")
+    fixture_holdings=[dict(s="1008",q=100,c=120,fee=20,div=0,sellfee=0),dict(s="1009",q=10,c=80,fee=10,div=0,sellfee=0)] if case.startswith("held-") else []
+    context.add_init_script("localStorage.setItem('zhifuHoldings',"+json.dumps(json.dumps(fixture_holdings))+");"+
+        "localStorage.setItem('zhifuClosed','[]');localStorage.setItem('zhifuSyncedTradesV1','[]');")
     listed=[dict(code=str(1001+i),name="測試股票"+str(i),market="TWSE",close="100",previous_close="99",
                  date=day,previous_date=previous,source=TW,previous_source=PRIOR) for i in range(700)]
     otc=[dict(x,market="TPEx",source=OTC,previous_source=OTC) for x in listed]
@@ -39,7 +39,7 @@ def scenario(browser, case):
                    historical_membership_verified=False,count=len(listed),
                    securities=[dict(code=x["code"],name=x["name"],market="TWSE",security_type="ordinary",
                                     cfi="ESVUFR",isin=isin_for(x["code"]),listed_on="2000-01-01") for x in listed])
-    if case=="cached-listed":
+    if case in ("cached-listed","held-stale"):
         quote["status"]["TWSE"]={"ok":False,"cached":True}
     elif case=="wrong-venue":
         for x in listed: x["source"]=OTC
@@ -92,7 +92,7 @@ def scenario(browser, case):
     money=page.get_by_placeholder("請輸入可用現金")
     money.fill("100000")
     money.press("Tab")
-    expected=5 if case=="healthy-listed" else 2 if case=="insufficient" else 0
+    expected=5 if case in ("healthy-listed","held-listed") else 2 if case=="insufficient" else 0
     status=page.locator(".daily-hero h3").first
     if expected:
         expect(status).to_have_text(f"規則精選 {expected} 檔",timeout=15000)
@@ -141,6 +141,25 @@ def scenario(browser, case):
         expect(status).to_have_text("暫時觀望",timeout=15000)
         expect(page.get_by_text("目前無符合條件標的，暫不建議投入。",exact=True)).to_be_visible()
         expect(page.locator(".daily-result-table tbody tr")).to_have_count(0)
+    if case.startswith("held-"):
+        expect(page.get_by_label("今日剩餘可投資現金（元）")).to_be_visible()
+        analysis=page.get_by_role("button",name="✓ 分析完成",exact=True)
+        expect(analysis).to_be_visible()
+        assert analysis.bounding_box()["height"] >= 56
+        page.locator(".daily-holding-fold summary").click()
+        comparison=page.locator(".daily-holding-comparison")
+        expect(comparison).to_be_visible()
+        row=comparison.locator('[data-code="1008"]')
+        expect(row).to_be_visible()
+        if case=="held-listed":
+            expect(row).to_contain_text("-2,020 元")
+            expect(row).to_contain_text("精選範圍")
+            expect(comparison.locator('[data-code="1009"]')).to_contain_text("資料或市場條件不足")
+        else:
+            expect(comparison).to_contain_text("上市行情未通過核驗")
+            expect(row).to_contain_text("上市價差：資料不足")
+            assert "觀察比值" not in row.inner_text()
+        assert page.evaluate("JSON.parse(localStorage.getItem('zhifuHoldings'))")==fixture_holdings
     if case=="healthy-listed":
         model=page.evaluate("dailyScenario(100,10,15,100000,true)")
         assert len(model["batches"])==2 and model["batches"][1]["limit"]<model["batches"][0]["limit"]
@@ -288,13 +307,14 @@ def scenario(browser, case):
 
     assert "listed-fundamentals.json" in requested
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile body overflows viewport"
-    assert page.evaluate("['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1'].every(k=>localStorage.getItem(k)==='[]')"), "personal holdings fixture modified"
+    assert page.evaluate("JSON.parse(localStorage.getItem('zhifuHoldings'))")==fixture_holdings, "personal holdings fixture modified"
+    assert page.evaluate("['zhifuClosed','zhifuSyncedTradesV1'].every(k=>localStorage.getItem(k)==='[]')"), "trade history modified"
     print(f"393x873 mobile navigation {case}: {expected} synthetic selections, no holdings writes")
     context.close()
 
 if __name__=="__main__":
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
-        for case in ("healthy-listed","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
+        for case in ("healthy-listed","held-listed","held-stale","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
             scenario(browser,case)
         browser.close()
