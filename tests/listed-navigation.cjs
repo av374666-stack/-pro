@@ -160,15 +160,21 @@ const warm={selected:"momentum",reason:"warmup",paired_count:0,mean_proxy_pnl:{m
 const ie={schema_version:1,scope:"twse_intraday_trade_proxy_research_only",rule:"previous_close_bounded_watch_v1",
  release_sha:"a".repeat(40),ledger_sha256:"b".repeat(64),generated_at:"2026-12-28T11:00:00+08:00",
  source:"https://mis.twse.com.tw/stock/api/getStockInfo.jsp",observed_sessions:0,observed_frames:0,last_day:null,last_observed_at:null,
- last_frame_count:0,watch_count:0,marks_count:0,plan_state:"waiting_first_observation",pick_codes:[],previous_picks:null,
+ last_frame_count:0,watch_count:0,marks_count:0,watch_selection_rule:null,watch_min_marks:0,watch_market_covered:null,watch_market_universe:null,watch_eligible_count:null,plan_state:"waiting_first_observation",pick_codes:[],previous_picks:null,
  completed_proxy_trials:0,last_proxy_pnl:null,adaptive_rule:"matched_nonoverlap_pair_v1",completed_matched_pairs:0,next_policy:warm,last_decision_policy:null,virtual_cash_per_trial:100000,slot_budget:10000,max_plan_allocation:50000,
  planned_budget_cap:0,unallocated_budget:100000,real_orders:false,execution_verified:false,production_eligible:false,portfolio_performance_verified:false};
 const checked=d=>paper.dailyIntradayEvidence(d,"a".repeat(40),Date.parse("2026-12-28T11:01:00+08:00"));
 assert.equal(checked(ie),ie);
 const iRecord={...ie,observed_sessions:1,observed_frames:3,last_day:"2026-12-28",last_observed_at:"2026-12-28T10:30:00+08:00",
- last_frame_count:3,watch_count:5,marks_count:5,plan_state:"research_plan",pick_codes:["2330"],previous_picks:["2317"],
+ last_frame_count:3,watch_count:5,marks_count:5,watch_selection_rule:"previous_close_bounded_watch_v1",watch_min_marks:5,plan_state:"research_plan",pick_codes:["2330"],previous_picks:["2317"],
  completed_proxy_trials:1,last_proxy_pnl:-200,last_decision_policy:warm,planned_budget_cap:10000,unallocated_budget:90000};
 assert.equal(checked(iRecord),iRecord);
+const diverse={...iRecord,watch_selection_rule:"prior_close_diverse_watch_v2",watch_count:20,watch_min_marks:16,marks_count:16,
+ watch_market_covered:800,watch_market_universe:1000,watch_eligible_count:700};
+assert.equal(checked(diverse),diverse);
+const diverseIncomplete={...diverse,marks_count:15,plan_state:"observe_incomplete",pick_codes:[],planned_budget_cap:0,unallocated_budget:100000};
+assert.equal(checked(diverseIncomplete),diverseIncomplete);
+for(const invalid of [{...diverse,marks_count:15},{...diverse,watch_min_marks:15},{...diverse,watch_market_covered:500},{...diverse,watch_eligible_count:19},{...diverse,watch_selection_rule:"previous_close_bounded_watch_v1"}])assert.equal(checked(invalid),null);
 for(const bad of [{...ie,real_orders:true},{...ie,last_proxy_pnl:0},{...ie,release_sha:"b".repeat(40)},
  {...iRecord,last_observed_at:"2026-12-28T12:00:00+08:00"},{...iRecord,marks_count:4},
  {...iRecord,pick_codes:["2330","2330"]},{...iRecord,unallocated_budget:100000},{...iRecord,previous_picks:null},

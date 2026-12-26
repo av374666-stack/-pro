@@ -103,6 +103,16 @@ def verify(browser, sha, require_research=False, require_autopilot=False, requir
                 if intraday["completed_matched_pairs"]==0:
                     expect(panel).to_contain_text("尚無成熟雙策略對照")
                 print("PASS public intraday adaptive policy:",intraday["next_policy"],"matched pairs",intraday["completed_matched_pairs"])
+                rule=intraday["watch_selection_rule"]
+                if not intraday["observed_sessions"]:
+                    assert rule is None and intraday["watch_min_marks"]==0
+                elif rule=="prior_close_diverse_watch_v2":
+                    assert intraday["watch_count"]<=20 and intraday["watch_min_marks"]==(intraday["watch_count"]*4+4)//5
+                    expect(panel).to_contain_text(f"盤中分散觀察 {intraday['watch_count']} 檔")
+                    expect(panel).to_contain_text("非全市場即時排行")
+                else:
+                    assert rule=="previous_close_bounded_watch_v1" and intraday["watch_min_marks"]==intraday["watch_count"]<=10
+                print("PASS public intraday watch coverage:",rule,intraday["watch_count"],intraday["watch_min_marks"])
             assert responses.get("listed-intraday-status.json")==200
             page.locator(".daily-shadow-fold summary").click()
             print("PASS public intraday evidence:",intraday["plan_state"],"days",intraday["observed_sessions"],"frames",intraday["observed_frames"],"proxy trials",intraday["completed_proxy_trials"])

@@ -19,7 +19,9 @@ SCOPE = "twse_intraday_trade_proxy_research_only"
 RULE = "previous_close_bounded_watch_v1"
 CASH = 100000
 SLOT = 10000
-MAX_WATCH = 10
+MAX_WATCH = 20
+LEGACY_MAX_WATCH = 10
+WATCH_RULE_V2 = "prior_close_diverse_watch_v2"
 MAX_FRAMES = 24
 MAX_AGE = 60
 ADAPTIVE_RULE = "matched_nonoverlap_pair_v1"
@@ -33,16 +35,38 @@ def session(now):
     local = now.astimezone(close.TZ)
     return local.weekday() < 5 and dt.time(9) <= local.time() <= dt.time(13,30)
 
-def watch(snapshot, ref, now, minimum=close.MINIMUM_ROWS):
+def watch(snapshot, ref, now, minimum=close.MINIMUM_ROWS, legacy=False):
     latest, rows, covered, universe = close.market_view(snapshot,ref,now,minimum)
     today = now.astimezone(close.TZ).date()
     if not latest or close.date(latest) >= today or not universe or covered < 30 or covered/universe < .6:
         return None
-    ranked = sorted(rows.values(),key=lambda r:(-(r["close"]/r["previous_close"]-1),r["code"]))
-    picks = [r for r in ranked if 0 < r["close"]/r["previous_close"]-1 <= .10][:MAX_WATCH]
+    change=lambda r:r["close"]/r["previous_close"]-1
+    ranked=sorted(rows.values(),key=lambda r:(-change(r),r["code"]))
+    if legacy:
+        picks=[r for r in ranked if 0<change(r)<=.10][:LEGACY_MAX_WATCH]
+        return {"baseline_day":latest,"rows":{r["code"]:{"isin":r["isin"],"close":r["close"]} for r in picks}} if picks else None
+    # Diversified bounded discovery from all eligible official prior closes:
+    # eight rising, six near flat, six declining; fill vacancies from remaining
+    # non-extreme moves. No claim of contemporaneous whole-market coverage.
+    eligible=[r for r in ranked if abs(change(r))<=.10]
+    up=[r for r in eligible if change(r)>.01][:8]
+    neutral=sorted((r for r in eligible if abs(change(r))<=.01),key=lambda r:(abs(change(r)),r["code"]))[:6]
+    down=sorted((r for r in eligible if change(r)<-.01),key=lambda r:(-change(r),r["code"]))[:6]
+    picks=up+neutral+down
+    chosen={r["code"] for r in picks}
+    picks += [r for r in eligible if r["code"] not in chosen][:MAX_WATCH-len(picks)]
     if not picks:
         return None
-    return {"baseline_day":latest,"rows":{r["code"]:{"isin":r["isin"],"close":r["close"]} for r in picks}}
+    return {"baseline_day":latest,"selection_rule":WATCH_RULE_V2,
+            "market_covered":covered,"market_universe":universe,"eligible_count":len(eligible),
+            "rows":{r["code"]:{"isin":r["isin"],"close":r["close"]} for r in picks}}
+
+def min_marks(wl):
+    n=len(wl["rows"])
+    return (n*4+4)//5 if wl.get("selection_rule")==WATCH_RULE_V2 else n
+
+def enough_marks(wl,current):
+    return set(current)<=set(wl["rows"]) and len(current)>=min_marks(wl)
 
 def marks(payload, watchlist, now):
     """Recheck source, scope, receipt age, uniqueness, and same-day chronology."""
@@ -82,7 +106,7 @@ def plan(watchlist, current):
 
 def arm_candidates(watchlist,current):
     """Same allowed risk band and equal slots, different ranking, no expansion."""
-    if set(current)!=set(watchlist["rows"]):
+    if not enough_marks(watchlist,current):
         return {arm:[] for arm in ARMS}
     changes={k:q["price"]/watchlist["rows"][k]["close"]-1 for k,q in current.items()}
     eligible=[k for k in changes if 0 < changes[k] <= .03]
@@ -105,7 +129,7 @@ def adaptive_plan(watchlist,current,pairs):
     arms=arm_candidates(watchlist,current)
     decision=policy(pairs)
     selected=arms.get(decision["selected"],[])
-    if set(current)!=set(watchlist["rows"]):
+    if not enough_marks(watchlist,current):
         state="observe_incomplete"
     elif decision["selected"]=="observe":
         state="observe_policy_paused"
@@ -169,13 +193,23 @@ def validate(state,now):
     prior_day=None
     prior_pairs=[]
     seen_adaptive=False
+    seen_v2=False
     for day in state["sessions"]:
         date=close.date(day["day"])
         if prior_day is not None and date<=prior_day:
             raise ValueError("Nonmonotonic trading day")
         wl=day["watch"]
-        if not 1<=(date-close.date(wl["baseline_day"])).days<=4 or not 1<=len(wl["rows"])<=MAX_WATCH:
-            raise ValueError("Invalid watch list")
+        if not 1<=(date-close.date(wl["baseline_day"])).days<=4:
+            raise ValueError("Invalid watch date")
+        v2=wl.get("selection_rule")==WATCH_RULE_V2
+        if v2:
+            seen_v2=True
+            counts=[wl.get(k) for k in ("eligible_count","market_covered","market_universe")]
+            if (not all(type(n) is int for n in counts) or not 1<=len(wl["rows"])==min(MAX_WATCH,counts[0])
+                or not len(wl["rows"])<=counts[0]<=counts[1]<=counts[2] or counts[1]<30 or counts[1]*5<counts[2]*3):
+                raise ValueError("Invalid diversified watch coverage")
+        elif seen_v2 or "selection_rule" in wl or not 1<=len(wl["rows"])<=LEGACY_MAX_WATCH:
+            raise ValueError("Invalid legacy watch or selection downgrade")
         for code,r in wl["rows"].items():
             if not close.CODE.fullmatch(code) or not close.valid_isin(r["isin"]) or not close.positive(r["close"]):
                 raise ValueError("Invalid watch identity")
@@ -203,7 +237,7 @@ def validate(state,now):
                 expected_plan,expected_adaptive=adaptive_plan(wl,f["marks"],prior_pairs)
                 if f["plan"]!=expected_plan or f["adaptive"]!=expected_adaptive:
                     raise ValueError("Adaptive decision not reproducible from prior mature pairs")
-            elif seen_adaptive or f["plan"]!=plan(wl,f["marks"]):
+            elif v2 or seen_adaptive or f["plan"]!=plan(wl,f["marks"]):
                 raise ValueError("Legacy plan not reproducible or policy downgrade")
             # Close a matched trial only after validating the current decision:
             # even its outcome is unavailable to that decision, avoiding overlap.
@@ -219,12 +253,12 @@ def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS):
     validate(state,now)
     if not session(now):
         return state,False
-    wl=watch(snapshot,ref,now,minimum)
-    if wl is None:
-        return state,False
     today=now.astimezone(close.TZ).date().isoformat()
     sessions=state["sessions"]
     old=sessions[-1] if sessions and sessions[-1]["day"]==today else None
+    wl=watch(snapshot,ref,now,minimum,legacy=bool(old and "selection_rule" not in old["watch"]))
+    if wl is None:
+        return state,False
     # Freeze prior-close universe for this session; never rewrite its history.
     if old and old["watch"]!=wl:
         return state,False
@@ -279,6 +313,11 @@ def mobile_summary(state, now, release_sha):
             "last_day":base["last_day"],"last_observed_at":last["observed_at"] if last else None,
             "last_frame_count":len(frames),"watch_count":len(latest["watch"]["rows"]) if latest else 0,
             "marks_count":len(last["marks"]) if last else 0,
+            "watch_selection_rule":latest["watch"].get("selection_rule",RULE) if latest else None,
+            "watch_min_marks":min_marks(latest["watch"]) if latest else 0,
+            "watch_market_covered":latest["watch"].get("market_covered") if latest else None,
+            "watch_market_universe":latest["watch"].get("market_universe") if latest else None,
+            "watch_eligible_count":latest["watch"].get("eligible_count") if latest else None,
             "plan_state":last["plan"]["state"] if last else "waiting_first_observation",
             "pick_codes":picks,"previous_picks":frames[-2]["plan"]["picks"] if len(frames)>1 else None,
             "completed_proxy_trials":base["completed_proxy_trials"],"last_proxy_pnl":base["last_proxy_pnl"],
@@ -312,7 +351,8 @@ def main():
     ref=close.verify_live()
     snapshot=json.loads(args.snapshot.read_text())
     now=dt.datetime.now(close.TZ)
-    wl=watch(snapshot,ref,now)
+    old=state["sessions"][-1] if state["sessions"] and state["sessions"][-1]["day"]==now.date().isoformat() else None
+    wl=watch(snapshot,ref,now,legacy=bool(old and "selection_rule" not in old["watch"]))
     if not wl or not session(now):
         print("TWSE intraday: no eligible bounded watch list")
         return
