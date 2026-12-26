@@ -1,0 +1,216 @@
+"""Bounded prospective TWSE intraday shadow trials, separate from close trials.
+
+Prior official close data determines the bounded watch list; only fresh observed
+MIS trades may update plans. Prices are trade proxies, not executable quotes.
+Overlapping trials are independent 100k research counterfactuals, not a portfolio.
+"""
+import argparse
+import datetime as dt
+import json
+from collections import Counter
+from decimal import Decimal, ROUND_FLOOR
+from pathlib import Path
+
+from scripts import listed_autopilot as close
+from scripts import intraday_quotes as mis
+from scripts.paper_execution_core import simulate_round_trip
+
+SCOPE = "twse_intraday_trade_proxy_research_only"
+RULE = "previous_close_bounded_watch_v1"
+CASH = 100000
+SLOT = 10000
+MAX_WATCH = 10
+MAX_FRAMES = 24
+MAX_AGE = 60
+
+def session(now):
+    if now.tzinfo is None:
+        raise ValueError("timezone required")
+    local = now.astimezone(close.TZ)
+    return local.weekday() < 5 and dt.time(9) <= local.time() <= dt.time(13,30)
+
+def watch(snapshot, ref, now, minimum=close.MINIMUM_ROWS):
+    latest, rows, covered, universe = close.market_view(snapshot,ref,now,minimum)
+    today = now.astimezone(close.TZ).date()
+    if not latest or close.date(latest) >= today or not universe or covered < 30 or covered/universe < .6:
+        return None
+    ranked = sorted(rows.values(),key=lambda r:(-(r["close"]/r["previous_close"]-1),r["code"]))
+    picks = [r for r in ranked if 0 < r["close"]/r["previous_close"]-1 <= .10][:MAX_WATCH]
+    if not picks:
+        return None
+    return {"baseline_day":latest,"rows":{r["code"]:{"isin":r["isin"],"close":r["close"]} for r in picks}}
+
+def marks(payload, watchlist, now):
+    """Recheck source, scope, receipt age, uniqueness, and same-day chronology."""
+    if not isinstance(payload,dict) or not isinstance(payload.get("rows"),list):
+        return {}
+    try:
+        receipt=close.timestamp(payload["as_of"])
+        if not 0 <= (now-receipt).total_seconds() <= MAX_AGE or not session(receipt):
+            return {}
+    except (KeyError,TypeError,ValueError):
+        return {}
+    rows = [r for r in payload["rows"] if isinstance(r,dict) and isinstance(r.get("code"),str)]
+    counts = Counter(r["code"] for r in rows)
+    result={}
+    for r in rows:
+        try:
+            code=r["code"]; stamp=close.timestamp(r["quote_time"])
+            if (code not in watchlist["rows"] or counts[code]!=1 or r["market"]!="tse"
+                or r["source"]!=mis.SOURCE or r["status"]!="fresh_trade"
+                or not close.positive(r["price"]) or not session(stamp)
+                or stamp.astimezone(close.TZ).date()!=now.astimezone(close.TZ).date()
+                or not 0 <= (receipt-stamp).total_seconds() <= MAX_AGE
+                or not 0 <= (now-stamp).total_seconds() <= MAX_AGE):
+                continue
+            result[code]={"quote_time":stamp.isoformat(),"price":r["price"]}
+        except (KeyError,TypeError,ValueError):
+            continue
+    return result
+
+def plan(watchlist, current):
+    if set(current)!=set(watchlist["rows"]):
+        return {"state":"observe_incomplete","picks":[]}
+    # This is a bounded momentum experiment, not a full-market recommendation.
+    changes={k:q["price"]/watchlist["rows"][k]["close"]-1 for k,q in current.items()}
+    chosen=sorted((k for k in changes if 0 < changes[k] <= .03),key=lambda k:(-changes[k],k))[:5]
+    return {"state":"research_plan" if chosen else "observe_risk_or_no_candidate","picks":chosen}
+
+def outcome(a,b,c):
+    """Only future, distinct, same-session trades can proxy entry and exit."""
+    picks=a["plan"]["picks"]
+    if not picks or not all(f["plan"]["state"]!="observe_incomplete" for f in (a,b,c)):
+        return None
+    total=0
+    for code in picks:
+        q=b["marks"].get(code); z=c["marks"].get(code)
+        if q is None or z is None:
+            return None
+        signal=close.timestamp(a["observed_at"])
+        enter=close.timestamp(q["quote_time"]); leave=close.timestamp(z["quote_time"])
+        if not signal < enter <= close.timestamp(b["observed_at"]) < leave <= close.timestamp(c["observed_at"]):
+            return None
+        shares=int(((Decimal(SLOT)-20)/(Decimal(str(q["price"]))*Decimal("1.003"))).to_integral_value(rounding=ROUND_FLOOR))
+        if shares<1:
+            return None
+        try:
+            total+=int(simulate_round_trip(signal.isoformat(),enter.isoformat(),leave.isoformat(),q["price"],z["price"],shares,SLOT)["net_pnl"])
+        except ValueError:
+            return None
+    return total
+
+def empty():
+    return {"scope":SCOPE,"rule":RULE,"schema_version":1,"real_orders":False,"production_eligible":False,"sessions":[]}
+
+def validate(state,now):
+    if (not isinstance(state,dict) or any(state.get(k)!=v for k,v in empty().items() if k!="sessions")
+        or state.get("real_orders") is not False or state.get("production_eligible") is not False or not isinstance(state.get("sessions"),list)):
+        raise ValueError("Invalid isolated intraday ledger")
+    prior_day=None
+    for day in state["sessions"]:
+        date=close.date(day["day"])
+        if prior_day is not None and date<=prior_day:
+            raise ValueError("Nonmonotonic trading day")
+        wl=day["watch"]
+        if not 1<=(date-close.date(wl["baseline_day"])).days<=4 or not 1<=len(wl["rows"])<=MAX_WATCH:
+            raise ValueError("Invalid watch list")
+        for code,r in wl["rows"].items():
+            if not close.CODE.fullmatch(code) or not close.valid_isin(r["isin"]) or not close.positive(r["close"]):
+                raise ValueError("Invalid watch identity")
+        frames=day["frames"]
+        if not 1<=len(frames)<=MAX_FRAMES:
+            raise ValueError("Invalid frame count")
+        previous=None
+        last_marks={}
+        for f in frames:
+            t=close.timestamp(f["observed_at"])
+            if t>now or t.astimezone(close.TZ).date()!=date or not session(t) or (previous is not None and t<=previous):
+                raise ValueError("Invalid observation time")
+            if (not close.HEX.fullmatch(f.get("identity_sha256","")) or not close.HEX.fullmatch(f.get("snapshot_sha256",""))
+                or not f["marks"] or not set(f["marks"])<=set(wl["rows"])):
+                raise ValueError("Missing marks")
+            for code,q in f["marks"].items():
+                stamp=close.timestamp(q["quote_time"])
+                if (not session(stamp) or stamp.astimezone(close.TZ).date()!=date or not 0<=(t-stamp).total_seconds()<=MAX_AGE
+                    or not close.positive(q["price"]) or (code in last_marks and stamp<=last_marks[code])
+                    or (previous is not None and stamp<=previous)):
+                    raise ValueError("Stale or repeated quote")
+                last_marks[code]=stamp
+            if f["plan"]!=plan(wl,f["marks"]):
+                raise ValueError("Plan not reproducible")
+            previous=t
+        prior_day=date
+    return state
+
+def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS):
+    validate(state,now)
+    if not session(now):
+        return state,False
+    wl=watch(snapshot,ref,now,minimum)
+    if wl is None:
+        return state,False
+    today=now.astimezone(close.TZ).date().isoformat()
+    sessions=state["sessions"]
+    old=sessions[-1] if sessions and sessions[-1]["day"]==today else None
+    # Freeze prior-close universe for this session; never rewrite its history.
+    if old and old["watch"]!=wl:
+        return state,False
+    frames=old["frames"] if old else []
+    if len(frames)>=MAX_FRAMES:
+        return state,False
+    current=marks(payload,wl,now)
+    if frames:
+        previous=close.timestamp(frames[-1]["observed_at"])
+        if now<=previous:
+            return state,False
+        current={k:q for k,q in current.items() if close.timestamp(q["quote_time"])>previous}
+    if not current:
+        return state,False
+    frame={"observed_at":now.isoformat(),"identity_sha256":ref["source_sha256"],
+           "snapshot_sha256":close.digest(snapshot),"marks":current,"plan":plan(wl,current)}
+    day={"day":today,"watch":wl,"frames":frames+[frame]}
+    result=dict(state,sessions=(sessions[:-1] if old else sessions)+[day])
+    validate(result,now)
+    return result,True
+
+def report(state,now):
+    validate(state,now)
+    current=state["sessions"][-1] if state["sessions"] else None
+    frames=current["frames"] if current else []
+    outcomes=[p for day in state["sessions"] for i in range(len(day["frames"])-2)
+              if (p:=outcome(*day["frames"][i:i+3])) is not None]
+    return {"scope":SCOPE,"rule":RULE,"observed_sessions":len(state["sessions"]),
+            "last_day":current["day"] if current else None,
+            "last_observation":frames[-1] if frames else None,"completed_proxy_trials":len(outcomes),
+            "last_proxy_pnl":outcomes[-1] if outcomes else None,"virtual_cash_per_trial":CASH,
+            "max_plan_allocation":SLOT*5,"real_orders":False,"execution_verified":False,
+            "production_eligible":False,"portfolio_performance_verified":False}
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--ledger",type=Path,default=Path("data/listed-intraday.json"))
+    p.add_argument("--snapshot",type=Path,default=Path("data/quotes.json"))
+    args=p.parse_args()
+    now=dt.datetime.now(close.TZ)
+    state=json.loads(args.ledger.read_text()) if args.ledger.exists() else empty()
+    validate(state,now)
+    if not session(now):
+        print("TWSE intraday: outside regular observation window; no new observation")
+        return
+    ref=close.verify_live()
+    snapshot=json.loads(args.snapshot.read_text())
+    now=dt.datetime.now(close.TZ)
+    wl=watch(snapshot,ref,now)
+    if not wl or not session(now):
+        print("TWSE intraday: no eligible bounded watch list")
+        return
+    payload=mis.fetch_quotes(["tse_"+k+".tw" for k in wl["rows"]])
+    now=dt.datetime.now(close.TZ)
+    state,changed=advance(state,snapshot,ref,payload,now)
+    if changed:
+        temp=args.ledger.with_suffix(".tmp")
+        temp.write_bytes(close.canonical(state)); temp.replace(args.ledger)
+    print("TWSE intraday capture:",changed,json.dumps(report(state,now),ensure_ascii=False))
+
+if __name__=="__main__":
+    main()
