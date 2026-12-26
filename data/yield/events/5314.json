@@ -1,0 +1,1 @@
+{"source": "https://api.finmindtrade.com/api/v4/data", "code": "5314", "requested_start": "2015-12-14", "requested_end": "2026-12-22", "raw_record_count": 4, "dividends": [{"date": "2024-09-03", "cash": 1.8}, {"date": "2025-10-28", "cash": 0.27436643}, {"date": "2026-09-21", "cash": 0.04852674}], "splits": [], "split_coverage_verified": false}

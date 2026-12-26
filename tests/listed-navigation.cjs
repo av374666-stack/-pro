@@ -73,7 +73,7 @@ const end=html.indexOf("// Live trades: personal",start);
 const gateLine=html.match(/^function dailyJointEligible\(.*$/m);
 assert.ok(start>=0&&end>start&&gateLine,"inline paper engine missing");
 const paper=vm.runInNewContext(html.slice(start,end)+"\n"+gateLine[0]+
-  "\n({dailyScenario,dailyPaperCreate,dailyPaperReplay,dailyPaperBook,dailyPaperBookAdd,dailyPaperBookAdvance,dailyPaperBookSummary})");
+  "\n({dailyScenario,dailyPaperCreate,dailyPaperReplay,dailyPaperBook,dailyPaperBookAdd,dailyPaperBookAdvance,dailyPaperBookSummary,dailyHoldingComparison})");
 const makePlan=(day,capital,code="2330")=>paper.dailyPaperCreate(day,capital,[{code,label:"fixture",short:true,
   model:paper.dailyScenario(100,10,15,capital,true)}],.002);
 const legacy=makePlan("2026-12-21",100000);
@@ -113,3 +113,28 @@ const changed=advance(mixedCohorts,"2026-12-23",100);
 assert.equal(changed.plans[0].observations.length,1);
 assert.equal(changed.plans[1],mixedCohorts.plans[1]);
 console.log("Multi-day paper ledger: migration, date guard, separate capital, closing fills, fees, totals, missing quote isolation PASS (synthetic)");
+
+// Existing holdings compared read-only with the same vetted listed prices and selected models.
+const hc1={code:"2330",name:"fixture A",market:"TWSE",close:"100",date:"2026-12-21"};
+const hc2={code:"2317",name:"fixture B",market:"TWSE",close:"90",date:"2026-12-21"};
+const hcPulse={TWSE:{ready:true,rows:[hc1,hc2],up:20,down:10}};
+const hcCandidates=[{x:hc1,v:{ttm_eps:10,industry_pe:15},price:100}];
+const hcChoices=[{code:"2330",short:true,model:paper.dailyScenario(100,10,15,100000,true)}];
+const hcHoldings=[{s:"2330",q:100,c:120,fee:20},{s:"2330",q:10,c:120,fee:10},{s:"2317",q:10,c:80,fee:10},{s:"0050",q:100,c:50}];
+const hcOriginal=JSON.stringify(hcHoldings);
+const hc=paper.dailyHoldingComparison(hcHoldings,hcPulse,hcCandidates,hcChoices,100000,.002);
+assert.equal(hc.rows[0].code,"2330");
+assert.equal(hc.rows[0].pnl,-2230);
+assert.equal(hc.rows[0].qty,110);
+assert.equal(hc.rows[0].horizons[0].selected,true);
+assert.equal(hc.rows[0].horizons[0].rank,hcChoices[0].model.rank);
+assert.equal(hc.rows[0].horizons[1].count,0);
+assert.equal(hc.rows[1].pnl,90);
+assert.equal(hc.rows[1].horizons[0].rank,null);
+assert.equal(hc.rows[2].pnl,null);
+assert.equal(JSON.stringify(hcHoldings),hcOriginal);
+const hcStale=paper.dailyHoldingComparison(hcHoldings,{TWSE:{...hcPulse.TWSE,ready:false}},hcCandidates,hcChoices,100000,.002);
+assert.ok(hcStale.rows.every(h=>h.pnl===null&&h.horizons.every(m=>m.rank===null)));
+const hcDup=paper.dailyHoldingComparison(hcHoldings,{TWSE:{...hcPulse.TWSE,rows:[hc1,hc1,hc2]}},hcCandidates,hcChoices,100000,.002);
+assert.equal(hcDup.rows.find(h=>h.code==="2330").pnl,null);
+console.log("Read-only listed holding comparison: loss, duplicate holdings, same candidate rank, missing financials, unverified quotes PASS (synthetic)");
