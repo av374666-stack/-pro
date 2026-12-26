@@ -96,6 +96,13 @@ def verify(browser, sha, require_research=False, require_autopilot=False, requir
             if not intraday["observed_sessions"]:
                 expect(panel).to_contain_text("等待首筆有效盤中觀察")
                 expect(panel).to_contain_text("尚無完成試驗，不顯示損益")
+            if require_intraday:
+                assert intraday["adaptive_rule"]=="matched_nonoverlap_pair_v1"
+                expect(panel).to_contain_text("盤中自主精進")
+                expect(panel).to_contain_text(f"成熟非重疊對照 {intraday['completed_matched_pairs']} 組")
+                if intraday["completed_matched_pairs"]==0:
+                    expect(panel).to_contain_text("尚無成熟雙策略對照")
+                print("PASS public intraday adaptive policy:",intraday["next_policy"],"matched pairs",intraday["completed_matched_pairs"])
             assert responses.get("listed-intraday-status.json")==200
             page.locator(".daily-shadow-fold summary").click()
             print("PASS public intraday evidence:",intraday["plan_state"],"days",intraday["observed_sessions"],"frames",intraday["observed_frames"],"proxy trials",intraday["completed_proxy_trials"])

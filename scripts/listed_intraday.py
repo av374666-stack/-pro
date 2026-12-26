@@ -22,6 +22,10 @@ SLOT = 10000
 MAX_WATCH = 10
 MAX_FRAMES = 24
 MAX_AGE = 60
+ADAPTIVE_RULE = "matched_nonoverlap_pair_v1"
+ARMS = ("momentum", "gentle")
+MIN_PAIRS = 5
+PAIR_WINDOW = 10
 
 def session(now):
     if now.tzinfo is None:
@@ -76,6 +80,39 @@ def plan(watchlist, current):
     chosen=sorted((k for k in changes if 0 < changes[k] <= .03),key=lambda k:(-changes[k],k))[:5]
     return {"state":"research_plan" if chosen else "observe_risk_or_no_candidate","picks":chosen}
 
+def arm_candidates(watchlist,current):
+    """Same allowed risk band and equal slots, different ranking, no expansion."""
+    if set(current)!=set(watchlist["rows"]):
+        return {arm:[] for arm in ARMS}
+    changes={k:q["price"]/watchlist["rows"][k]["close"]-1 for k,q in current.items()}
+    eligible=[k for k in changes if 0 < changes[k] <= .03]
+    return {"momentum":sorted(eligible,key=lambda k:(-changes[k],k))[:5],
+            "gentle":sorted(eligible,key=lambda k:(changes[k],k))[:5]}
+
+def policy(pairs):
+    recent=pairs[-PAIR_WINDOW:]
+    means={arm:round(sum(p[arm] for p in recent)/len(recent),2) if recent else None for arm in ARMS}
+    if len(recent)<MIN_PAIRS:
+        selected,reason="momentum","warmup"
+    elif max(means.values())<=0:
+        selected,reason="observe","both_nonpositive"
+    else:
+        selected=max(ARMS,key=lambda arm:(means[arm],arm=="momentum"))
+        reason="paired_cost_comparison"
+    return {"selected":selected,"reason":reason,"paired_count":len(recent),"mean_proxy_pnl":means}
+
+def adaptive_plan(watchlist,current,pairs):
+    arms=arm_candidates(watchlist,current)
+    decision=policy(pairs)
+    selected=arms.get(decision["selected"],[])
+    if set(current)!=set(watchlist["rows"]):
+        state="observe_incomplete"
+    elif decision["selected"]=="observe":
+        state="observe_policy_paused"
+    else:
+        state="research_plan" if selected else "observe_risk_or_no_candidate"
+    return {"state":state,"picks":selected}, {"rule":ADAPTIVE_RULE,"arms":arms,"policy":decision}
+
 def outcome(a,b,c):
     """Only future, distinct, same-session trades can proxy entry and exit."""
     picks=a["plan"]["picks"]
@@ -99,6 +136,29 @@ def outcome(a,b,c):
             return None
     return total
 
+def pair_outcome(a,b,c):
+    # Both arms must have been committed prospectively, use equal numbers of
+    # slots, and differ in composition. Never learn from legacy v1 signals.
+    if any("adaptive" not in f for f in (a,b,c)):
+        return None
+    arms=a["adaptive"]["arms"]
+    if not arms["momentum"] or len(arms["momentum"])!=len(arms["gentle"]) or set(arms["momentum"])==set(arms["gentle"]):
+        return None
+    values={arm:outcome(dict(a,plan={"state":"research_plan","picks":arms[arm]}),b,c) for arm in ARMS}
+    return values if all(v is not None for v in values.values()) else None
+
+def paired_history(sessions):
+    # Disjoint triples aligned within each session. Never cross a trading day
+    # or count two overlapping hypotheses as independent evidence.
+    pairs=[]
+    for day in sessions:
+        frames=day["frames"]
+        for j in range(0,len(frames)-2,3):
+            result=pair_outcome(*frames[j:j+3])
+            if result is not None:
+                pairs.append(result)
+    return pairs
+
 def empty():
     return {"scope":SCOPE,"rule":RULE,"schema_version":1,"real_orders":False,"production_eligible":False,"sessions":[]}
 
@@ -107,6 +167,8 @@ def validate(state,now):
         or state.get("real_orders") is not False or state.get("production_eligible") is not False or not isinstance(state.get("sessions"),list)):
         raise ValueError("Invalid isolated intraday ledger")
     prior_day=None
+    prior_pairs=[]
+    seen_adaptive=False
     for day in state["sessions"]:
         date=close.date(day["day"])
         if prior_day is not None and date<=prior_day:
@@ -122,7 +184,7 @@ def validate(state,now):
             raise ValueError("Invalid frame count")
         previous=None
         last_marks={}
-        for f in frames:
+        for idx,f in enumerate(frames):
             t=close.timestamp(f["observed_at"])
             if t>now or t.astimezone(close.TZ).date()!=date or not session(t) or (previous is not None and t<=previous):
                 raise ValueError("Invalid observation time")
@@ -136,8 +198,19 @@ def validate(state,now):
                     or (previous is not None and stamp<=previous)):
                     raise ValueError("Stale or repeated quote")
                 last_marks[code]=stamp
-            if f["plan"]!=plan(wl,f["marks"]):
-                raise ValueError("Plan not reproducible")
+            if "adaptive" in f:
+                seen_adaptive=True
+                expected_plan,expected_adaptive=adaptive_plan(wl,f["marks"],prior_pairs)
+                if f["plan"]!=expected_plan or f["adaptive"]!=expected_adaptive:
+                    raise ValueError("Adaptive decision not reproducible from prior mature pairs")
+            elif seen_adaptive or f["plan"]!=plan(wl,f["marks"]):
+                raise ValueError("Legacy plan not reproducible or policy downgrade")
+            # Close a matched trial only after validating the current decision:
+            # even its outcome is unavailable to that decision, avoiding overlap.
+            if idx>=2 and idx%3==2:
+                result=pair_outcome(*frames[idx-2:idx+1])
+                if result is not None:
+                    prior_pairs.append(result)
             previous=t
         prior_day=date
     return state
@@ -166,8 +239,9 @@ def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS):
         current={k:q for k,q in current.items() if close.timestamp(q["quote_time"])>previous}
     if not current:
         return state,False
+    decision,adaptive=adaptive_plan(wl,current,paired_history(sessions))
     frame={"observed_at":now.isoformat(),"identity_sha256":ref["source_sha256"],
-           "snapshot_sha256":close.digest(snapshot),"marks":current,"plan":plan(wl,current)}
+           "snapshot_sha256":close.digest(snapshot),"marks":current,"plan":decision,"adaptive":adaptive}
     day={"day":today,"watch":wl,"frames":frames+[frame]}
     result=dict(state,sessions=(sessions[:-1] if old else sessions)+[day])
     validate(result,now)
@@ -179,7 +253,9 @@ def report(state,now):
     frames=current["frames"] if current else []
     outcomes=[p for day in state["sessions"] for i in range(len(day["frames"])-2)
               if (p:=outcome(*day["frames"][i:i+3])) is not None]
+    pairs=paired_history(state["sessions"])
     return {"scope":SCOPE,"rule":RULE,"observed_sessions":len(state["sessions"]),
+            "adaptive_rule":ADAPTIVE_RULE,"completed_matched_pairs":len(pairs),"next_policy":policy(pairs),
             "last_day":current["day"] if current else None,
             "last_observation":frames[-1] if frames else None,"completed_proxy_trials":len(outcomes),
             "last_proxy_pnl":outcomes[-1] if outcomes else None,"virtual_cash_per_trial":CASH,
@@ -206,6 +282,8 @@ def mobile_summary(state, now, release_sha):
             "plan_state":last["plan"]["state"] if last else "waiting_first_observation",
             "pick_codes":picks,"previous_picks":frames[-2]["plan"]["picks"] if len(frames)>1 else None,
             "completed_proxy_trials":base["completed_proxy_trials"],"last_proxy_pnl":base["last_proxy_pnl"],
+            "adaptive_rule":ADAPTIVE_RULE,"completed_matched_pairs":base["completed_matched_pairs"],
+            "next_policy":base["next_policy"],"last_decision_policy":last["adaptive"]["policy"] if last and "adaptive" in last else None,
             "virtual_cash_per_trial":CASH,"slot_budget":SLOT,"max_plan_allocation":SLOT*5,
             "planned_budget_cap":SLOT*len(picks),"unallocated_budget":CASH-SLOT*len(picks),
             "real_orders":False,"execution_verified":False,"production_eligible":False,
