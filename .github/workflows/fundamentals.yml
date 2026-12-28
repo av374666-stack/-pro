@@ -4,6 +4,7 @@ on:
   schedule:
     - cron: '50 10 * * *'
   push:
+    branches: [main]
     paths:
       - scripts/update_fundamentals.py
       - tests/test_financial_archive.py
@@ -15,6 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   import:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
