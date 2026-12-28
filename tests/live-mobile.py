@@ -113,6 +113,14 @@ def verify(browser, sha, require_research=False, require_autopilot=False, requir
                 else:
                     assert rule=="previous_close_bounded_watch_v1" and intraday["watch_min_marks"]==intraday["watch_count"]<=10
                 print("PASS public intraday watch coverage:",rule,intraday["watch_count"],intraday["watch_min_marks"])
+                staged=intraday["staged"]
+                assert staged["rule"]=="prospective_five_frame_split_v1"
+                expect(panel).to_contain_text("分批虛擬買賣研究")
+                expect(panel).to_contain_text(f"完成 {staged['completed']} 組單批／雙批對照")
+                if not staged["completed"]:
+                    assert staged["last_trial"] is None
+                    expect(panel).to_contain_text("尚無完成分批對照")
+                print("PASS public intraday staged trial:",staged["completed"],"incomplete",staged["incomplete"])
             assert responses.get("listed-intraday-status.json")==200
             page.locator(".daily-shadow-fold summary").click()
             print("PASS public intraday evidence:",intraday["plan_state"],"days",intraday["observed_sessions"],"frames",intraday["observed_frames"],"proxy trials",intraday["completed_proxy_trials"])

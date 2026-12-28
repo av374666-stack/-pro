@@ -28,6 +28,8 @@ ADAPTIVE_RULE = "matched_nonoverlap_pair_v1"
 ARMS = ("momentum", "gentle")
 MIN_PAIRS = 5
 PAIR_WINDOW = 10
+STAGED_RULE = "prospective_five_frame_split_v1"
+BATCH_SLOT = SLOT//2
 
 def session(now):
     if now.tzinfo is None:
@@ -183,6 +185,77 @@ def paired_history(sessions):
                 pairs.append(result)
     return pairs
 
+def staged_plan(decision):
+    # Commit picks and timing *before* later prices exist. Each arm receives
+    # the same independent per-symbol capital; never use personal holdings.
+    return {"rule":STAGED_RULE,"picks":list(decision["picks"]),
+            "slot_budget":SLOT,"batch_budget":BATCH_SLOT,
+            "single_schedule":[1,4],"split_schedule":[[1,3],[2,4]]}
+
+def stage_leg(code, signal, buy, sell, cap):
+    q=buy["marks"].get(code); z=sell["marks"].get(code)
+    if not q or not z:
+        return None
+    at=close.timestamp(signal["observed_at"])
+    b=close.timestamp(q["quote_time"]); e=close.timestamp(z["quote_time"])
+    if not at<b<=close.timestamp(buy["observed_at"])<e<=close.timestamp(sell["observed_at"]):
+        return None
+    shares=int(((Decimal(cap)-20)/(Decimal(str(q["price"]))*Decimal("1.003"))).to_integral_value(rounding=ROUND_FLOOR))
+    if shares<1:
+        return None
+    try:
+        result=simulate_round_trip(at.isoformat(),b.isoformat(),e.isoformat(),q["price"],z["price"],shares,cap)
+    except ValueError:
+        return None
+    return {"code":code,"buy_time":b.isoformat(),"sell_time":e.isoformat(),
+            "buy_proxy":q["price"],"sell_proxy":z["price"],"shares":shares,"capital_cap":cap,
+            **{k:int(result[k]) for k in ("buy_debit","sell_credit","net_pnl")}}
+
+def staged_trial(frames):
+    if len(frames)!=5 or any(f.get("staged",{}).get("rule")!=STAGED_RULE for f in frames):
+        return None
+    a,b,c,d,e=frames
+    picks=a["staged"]["picks"]
+    if not picks or any(f["plan"]["state"]=="observe_incomplete" for f in frames):
+        return None
+    observed=[close.timestamp(f["observed_at"]) for f in frames]
+    if any(t.astimezone(close.TZ).date()!=observed[0].astimezone(close.TZ).date() for t in observed) or any(x>=y for x,y in zip(observed,observed[1:])):
+        return None
+    single=[]; split=[]
+    for code in picks:
+        legs=[stage_leg(code,a,b,e,SLOT),stage_leg(code,a,b,d,BATCH_SLOT),stage_leg(code,a,c,e,BATCH_SLOT)]
+        if any(x is None for x in legs):
+            return None
+        single.append(legs[0]);split.extend(legs[1:])
+    return {"signal_at":a["observed_at"],"closed_at":e["observed_at"],"observed_at":[f["observed_at"] for f in frames],
+            "picks":picks,"single_legs":single,"split_legs":split,
+            "single_net_pnl":sum(x["net_pnl"] for x in single),"split_net_pnl":sum(x["net_pnl"] for x in split)}
+
+def staged_history(sessions,now):
+    trials=[]; incomplete=0; pending=None
+    for day in sessions:
+        frames=[f for f in day["frames"] if "staged" in f]
+        pending=None
+        for start in range(0,len(frames),5):
+            block=frames[start:start+5]
+            a=block[0]
+            if not a["staged"]["picks"]:
+                continue
+            if len(block)==5:
+                out=staged_trial(block)
+                if out is None:
+                    incomplete+=1
+                else:
+                    trials.append(out)
+            elif day is sessions[-1] and day["day"]==now.astimezone(close.TZ).date().isoformat() and session(now):
+                # Partial evidence is a planned step, never a reported fill.
+                pending={"signal_at":a["observed_at"],"steps_observed":len(block)-1,
+                         "picks":a["staged"]["picks"]}
+            else:
+                incomplete+=1
+    return {"rule":STAGED_RULE,"completed":len(trials),"incomplete":incomplete,
+            "last_trial":trials[-1] if trials else None,"pending":pending}
+
 def empty():
     return {"scope":SCOPE,"rule":RULE,"schema_version":1,"real_orders":False,"production_eligible":False,"sessions":[]}
 
@@ -194,6 +267,7 @@ def validate(state,now):
     prior_pairs=[]
     seen_adaptive=False
     seen_v2=False
+    seen_staged=False
     for day in state["sessions"]:
         date=close.date(day["day"])
         if prior_day is not None and date<=prior_day:
@@ -239,6 +313,12 @@ def validate(state,now):
                     raise ValueError("Adaptive decision not reproducible from prior mature pairs")
             elif v2 or seen_adaptive or f["plan"]!=plan(wl,f["marks"]):
                 raise ValueError("Legacy plan not reproducible or policy downgrade")
+            if "staged" in f:
+                seen_staged=True
+                if "adaptive" not in f or f["staged"]!=staged_plan(f["plan"]):
+                    raise ValueError("Staged plan not prospectively reproducible")
+            elif seen_staged:
+                raise ValueError("Staged policy downgrade")
             # Close a matched trial only after validating the current decision:
             # even its outcome is unavailable to that decision, avoiding overlap.
             if idx>=2 and idx%3==2:
@@ -275,7 +355,7 @@ def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS):
         return state,False
     decision,adaptive=adaptive_plan(wl,current,paired_history(sessions))
     frame={"observed_at":now.isoformat(),"identity_sha256":ref["source_sha256"],
-           "snapshot_sha256":close.digest(snapshot),"marks":current,"plan":decision,"adaptive":adaptive}
+           "snapshot_sha256":close.digest(snapshot),"marks":current,"plan":decision,"adaptive":adaptive,"staged":staged_plan(decision)}
     day={"day":today,"watch":wl,"frames":frames+[frame]}
     result=dict(state,sessions=(sessions[:-1] if old else sessions)+[day])
     validate(result,now)
@@ -290,6 +370,7 @@ def report(state,now):
     pairs=paired_history(state["sessions"])
     return {"scope":SCOPE,"rule":RULE,"observed_sessions":len(state["sessions"]),
             "adaptive_rule":ADAPTIVE_RULE,"completed_matched_pairs":len(pairs),"next_policy":policy(pairs),
+            "staged":staged_history(state["sessions"],now),
             "last_day":current["day"] if current else None,
             "last_observation":frames[-1] if frames else None,"completed_proxy_trials":len(outcomes),
             "last_proxy_pnl":outcomes[-1] if outcomes else None,"virtual_cash_per_trial":CASH,
@@ -321,7 +402,7 @@ def mobile_summary(state, now, release_sha):
             "plan_state":last["plan"]["state"] if last else "waiting_first_observation",
             "pick_codes":picks,"previous_picks":frames[-2]["plan"]["picks"] if len(frames)>1 else None,
             "completed_proxy_trials":base["completed_proxy_trials"],"last_proxy_pnl":base["last_proxy_pnl"],
-            "adaptive_rule":ADAPTIVE_RULE,"completed_matched_pairs":base["completed_matched_pairs"],
+            "adaptive_rule":ADAPTIVE_RULE,"completed_matched_pairs":base["completed_matched_pairs"],"staged":base["staged"],
             "next_policy":base["next_policy"],"last_decision_policy":last["adaptive"]["policy"] if last and "adaptive" in last else None,
             "virtual_cash_per_trial":CASH,"slot_budget":SLOT,"max_plan_allocation":SLOT*5,
             "planned_budget_cap":SLOT*len(picks),"unallocated_budget":CASH-SLOT*len(picks),
