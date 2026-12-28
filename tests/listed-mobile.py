@@ -120,6 +120,10 @@ def scenario(browser, case):
                 source="https://mis.twse.com.tw/stock/api/getStockInfo.jsp",checked_at=observed.isoformat()+"T10:30:00+08:00",
                 watch_rule="prior_close_diverse_watch_v2",watch_count=20,minimum=16,outcome="no_fresh_window_marks",
                 fresh_count=1 if case=="intraday-health-invalid" else 0,frame_at=None,attempt_count=2,transport_failures=1,stale_rows=18,missing_trade_rows=2)
+            opening=dict(rule="prospective_opening_batch_v1",mode="full_first",reason="warmup",full_windows=0,split_windows=0,full_utility=0,split_utility=0)
+            data["listed-intraday-status.json"]["latest_capture_check"].update(opening_policy=opening,opening_requested=20)
+            data["listed-intraday-status.json"]["next_capture_policy"]=dict(watch_count=20,watch_rule="prior_close_diverse_watch_v2",
+                policy=dict(opening,mode="split_first",full_windows=1))
     requested=[]
     def route(r):
         u=urlsplit(r.request.url)
@@ -423,6 +427,9 @@ def scenario(browser, case):
             elif case=="intraday-health-failed":
                 expect(panel).to_contain_text("本次未新增有效觀察")
                 expect(panel).to_contain_text("過期 18 筆")
+                expect(brief).to_contain_text("全批先取")
+                expect(panel).to_contain_text("擷取自主精進｜分批先取")
+                expect(panel).to_contain_text("全批 1 次／分批 0 次")
             elif case=="intraday-staged-valid":
                 expect(panel).to_contain_text("完成 1 組單批／雙批對照")
                 expect(panel).to_contain_text("單批 100 元｜雙批 110 元")

@@ -607,9 +607,20 @@ function dailyIntradayEvidence(d,release,now){
  const last=d.last_decision_policy;
  if(last!==null){if(!n(last?.paired_count)||!checkPolicy(last,last.paired_count)||last.paired_count>Math.min(10,d.completed_matched_pairs)||last.paired_count<Math.min(10,Math.max(0,d.completed_matched_pairs-1)))return null;}
  else if(d.completed_matched_pairs!==0)return null;
+ const validBatch=(p,count)=>{
+  const keys=['rule','mode','reason','full_windows','split_windows','full_utility','split_utility'];
+  if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).length!==keys.length||!keys.every(k=>Object.hasOwn(p,k))||p.rule!=='prospective_opening_batch_v1'||!['full_first','split_first'].includes(p.mode))return false;
+  const f=p.full_windows,s=p.split_windows,u=p.full_utility,v=p.split_utility;
+  if(![f,s,u,v].every(n)||f+s>12||u>1000*f||v>1000*s)return false;
+  if(count<=10)return p.mode==='full_first'&&p.reason==='small_watch';
+  if(Math.min(f,s)<3)return p.reason==='warmup'&&p.mode===(f<=s?'full_first':'split_first');
+  const preferred=u*s>=v*f?'full_first':'split_first';
+  return p.reason==='recent_utility'?p.mode===preferred:p.reason==='periodic_probe'&&p.mode!==preferred;
+ };
  const check=d.latest_capture_check;
  if(check!=null){
   const keys=['rule','source','checked_at','watch_rule','watch_count','minimum','outcome','fresh_count','frame_at','attempt_count','transport_failures','stale_rows','missing_trade_rows'];
+  const adaptiveBatch=check&&typeof check==='object'&&Object.hasOwn(check,'opening_policy');if(adaptiveBatch)keys.push('opening_policy','opening_requested');
   if(typeof check!=='object'||Array.isArray(check)||Object.keys(check).length!==keys.length||!keys.every(k=>Object.hasOwn(check,k))||check.rule!=='prospective_capture_health_v1'||check.source!==d.source||!stamp(check.checked_at)||Date.parse(check.checked_at)>Math.min(now+60000,Date.parse(d.generated_at))||!['recorded','no_fresh_window_marks','window_expired','replay_or_watch_guard'].includes(check.outcome))return null;
   const checkDay=localDay(check.checked_at),weekday=new Date(checkDay+'T00:00:00Z').getUTCDay(),tod=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(check.checked_at));
   if(weekday===0||weekday===6||tod<'09:00:00'||tod>'13:30:00'||(d.observed_sessions&&(!stamp(d.last_observed_at)||Date.parse(check.checked_at)<Date.parse(d.last_observed_at))))return null;
@@ -617,9 +628,16 @@ function dailyIntradayEvidence(d,release,now){
   if(![count,min,tries,check.transport_failures,check.stale_rows,check.missing_trade_rows].every(n)||count<1||count>20||tries<1||tries>5||check.transport_failures>tries||check.stale_rows+check.missing_trade_rows>tries*20)return null;
   if(check.watch_rule==='prior_close_diverse_watch_v2'?min!==Math.ceil(count*.8):(check.watch_rule!=='previous_close_bounded_watch_v1'||count>10||min!==count))return null;
   if(d.observed_sessions&&checkDay===d.last_day&&(count!==d.watch_count||min!==d.watch_min_marks||check.watch_rule!==d.watch_selection_rule))return null;
+  if(adaptiveBatch&&(!validBatch(check.opening_policy,count)||check.opening_requested!==(check.opening_policy.mode==='full_first'?count:Math.min(10,count))))return null;
   if(check.outcome==='recorded'){
    if(!d.observed_sessions||check.frame_at!==d.last_observed_at||checkDay!==d.last_day||Date.parse(check.checked_at)-Date.parse(check.frame_at)>60000||!n(check.fresh_count)||check.fresh_count!==d.marks_count||check.fresh_count<1||check.fresh_count>count)return null;
   }else if(check.frame_at!==null||(check.outcome==='no_fresh_window_marks'?check.fresh_count!==0:check.fresh_count!==null))return null;
+ }
+ const openingNext=d.next_capture_policy;
+ if(openingNext!==undefined){
+  const expectedCount=check?check.watch_count:d.watch_count,expectedRule=check?check.watch_rule:d.watch_selection_rule;
+  if(!expectedCount){if(openingNext!==null)return null;}
+  else if(!openingNext||Object.keys(openingNext).length!==3||openingNext.watch_count!==expectedCount||openingNext.watch_rule!==expectedRule||!validBatch(openingNext.policy,expectedCount))return null;
  }
  if(!d.observed_sessions){if(d.last_day!==null||d.last_observed_at!==null||d.observed_frames||d.last_frame_count||d.watch_count||d.marks_count||d.pick_codes.length||d.previous_picks!==null||d.plan_state!=='waiting_first_observation'||last!==null)return null;return d;}
  if(!day(d.last_day)||!stamp(d.last_observed_at)||localDay(d.last_observed_at)!==d.last_day||Date.parse(d.last_observed_at)>Math.min(now+60000,Date.parse(d.generated_at))||!d.last_frame_count||!d.watch_count||!d.marks_count||(d.last_frame_count>1?!codes(d.previous_picks):d.previous_picks!==null))return null;
@@ -638,7 +656,7 @@ function dailyIntradayBrief(d){
  if(c){
   const coverage=c.fresh_count===null?'覆蓋未核驗':c.fresh_count+'／'+c.watch_count+' 檔';
   const result=c.fresh_count===null?'觀望':c.outcome==='recorded'&&c.fresh_count>=c.minimum?(plan[d.plan_state]||'觀望'):'未達 '+c.minimum+' 檔安全門檻・觀望';
-  return '盤中最近擷取 '+fmt(c.checked_at)+'｜'+coverage+'｜'+result+'（非即時）';
+  return '盤中最近擷取 '+fmt(c.checked_at)+'｜'+coverage+(c.opening_policy?'｜'+(c.opening_policy.mode==='full_first'?'全批先取':'分批先取'):'')+'｜'+result+'（非即時）';
  }
  if(!d.observed_sessions)return '盤中｜等待首筆有效盤中觀察';
  const coverage=d.marks_count+'／'+d.watch_count+' 檔';
@@ -843,6 +861,13 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
    add('p','請求 '+check.attempt_count+' 次｜傳輸失敗 '+check.transport_failures+' 次｜過期 '+check.stale_rows+' 筆｜缺成交價 '+check.missing_trade_rows+' 筆（跨請求合計，可包含同一股票）',intradayPanel);
    if(check.outcome!=='recorded')add('p','本次未新增有效觀察，保留先前歷史；不得視為當前買賣訊號。',intradayPanel);
   }else add('p','尚無已發布的擷取檢查；下方只顯示已核驗歷史觀察。',intradayPanel).className='daily-note';
+  const batch=d.next_capture_policy;
+  if(batch){
+   const mode={full_first:'全批先取',split_first:'分批先取'},reasons={small_watch:'名單不超過10檔',warmup:'交替累積兩種策略各至少3次檢查',recent_utility:'依最近真實擷取效用選擇',periodic_probe:'定期重試另一方法，避免停滯'};
+   add('strong','擷取自主精進｜'+mode[batch.policy.mode],intradayPanel);
+   add('p','下次若仍為 '+batch.watch_count+' 檔名單：'+reasons[batch.policy.reason]+'；全批 '+batch.policy.full_windows+' 次／分批 '+batch.policy.split_windows+' 次。',intradayPanel);
+   add('p','比較近期同範圍實際擷取品質，不等於策略獲利；失敗僅降低擷取效用，不製造成交或放寬新鮮度。',intradayPanel).className='daily-note';
+  }
   add('strong',state,intradayPanel);
   add('p','盤中樣本 '+d.observed_sessions+' 日／'+d.observed_frames+' 筆｜完成獨立代理試驗 '+d.completed_proxy_trials+' 組',intradayPanel);
   const policyNames={momentum:'較強動能',gentle:'溫和動能',observe:'暫停虛擬投入'};

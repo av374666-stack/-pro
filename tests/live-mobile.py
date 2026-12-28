@@ -104,6 +104,14 @@ def verify(browser, sha, require_research=False, require_autopilot=False, requir
             panel=page.locator(".daily-intraday-panel")
             expect(panel).to_have_attribute("data-status","verified-intraday-only",timeout=30000)
             expect(panel).to_contain_text("不自動下單")
+            batch=intraday.get("next_capture_policy")
+            if batch:
+                policy=batch["policy"]
+                assert policy["rule"]=="prospective_opening_batch_v1" and policy["mode"] in ("full_first","split_first")
+                mode="全批先取" if policy["mode"]=="full_first" else "分批先取"
+                expect(panel).to_contain_text("擷取自主精進｜"+mode)
+                expect(panel).to_contain_text(f"全批 {policy['full_windows']} 次／分批 {policy['split_windows']} 次")
+                print("PASS public capture batch adaptation:",policy)
             if not intraday["observed_sessions"]:
                 expect(panel).to_contain_text("等待首筆有效盤中觀察")
                 expect(panel).to_contain_text("尚無完成試驗，不顯示損益")

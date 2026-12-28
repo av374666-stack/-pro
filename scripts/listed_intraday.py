@@ -46,6 +46,11 @@ WINDOW_FALLBACK_BATCH = 10
 CHECK_RULE = "prospective_capture_health_v1"
 MAX_CHECKS = 64
 CHECK_OUTCOMES = ("recorded","no_fresh_window_marks","window_expired","replay_or_watch_guard")
+BATCH_POLICY_RULE = "prospective_opening_batch_v1"
+BATCH_MODES = ("full_first","split_first")
+BATCH_HISTORY = 12
+BATCH_MIN_WINDOWS = 3
+
 
 def session(now):
     if now.tzinfo is None:
@@ -386,6 +391,53 @@ def staged_history(sessions,now):
 def empty():
     return {"scope":SCOPE,"rule":RULE,"schema_version":1,"real_orders":False,"production_eligible":False,"sessions":[]}
 
+def batch_policy(checks,watch_rule,watch_count):
+    """Choose only from prior actual acquisition checks of compatible scope.
+    Failed/unverified windows contribute zero operational utility, NOT a
+    fabricated quote count. This is a heuristic, not a matched market trial.
+    Always explore both arms; cap the same initial request and window limits.
+    """
+    comparable=[c for c in checks if c.get("watch_rule")==watch_rule and c.get("watch_count")==watch_count and
+                c.get("opening_policy",{}).get("rule")==BATCH_POLICY_RULE][-BATCH_HISTORY:]
+    counts={k:0 for k in BATCH_MODES}
+    totals={k:0 for k in BATCH_MODES}
+    for c in comparable:
+        mode=c["opening_policy"]["mode"]
+        counts[mode]+=1
+        totals[mode]+=1000*c["fresh_count"]//watch_count if c["fresh_count"] is not None else 0
+    full,split=BATCH_MODES
+    if watch_count<=WINDOW_FALLBACK_BATCH:
+        mode,reason=full,"small_watch"
+    elif min(counts.values())<BATCH_MIN_WINDOWS:
+        mode,reason=min(BATCH_MODES,key=lambda k:(counts[k],BATCH_MODES.index(k))),"warmup"
+    else:
+        mode=full if totals[full]*counts[split]>=totals[split]*counts[full] else split
+        reason="recent_utility"
+        if all(c["opening_policy"]["mode"]==mode for c in comparable[-3:]):
+            mode=split if mode==full else full
+            reason="periodic_probe"
+    return dict(rule=BATCH_POLICY_RULE,mode=mode,reason=reason,full_windows=counts[full],split_windows=counts[split],
+                full_utility=totals[full],split_utility=totals[split])
+
+
+def validate_batch_policy(policy,watch_count):
+    keys={"rule","mode","reason","full_windows","split_windows","full_utility","split_utility"}
+    if not isinstance(policy,dict) or set(policy)!=keys or policy["rule"]!=BATCH_POLICY_RULE or policy["mode"] not in BATCH_MODES or policy["reason"] not in ("small_watch","warmup","recent_utility","periodic_probe"):
+        raise ValueError("Invalid acquisition batch policy")
+    f,s,u,v=(policy[k] for k in ("full_windows","split_windows","full_utility","split_utility"))
+    if not all(type(x) is int and x>=0 for x in (f,s,u,v)) or f+s>BATCH_HISTORY or u>1000*f or v>1000*s:
+        raise ValueError("Invalid acquisition utility totals")
+    mode,reason=policy["mode"],policy["reason"]
+    if watch_count<=WINDOW_FALLBACK_BATCH:
+        if mode!="full_first" or reason!="small_watch": raise ValueError("Small watch must use full request")
+    elif min(f,s)<BATCH_MIN_WINDOWS:
+        if reason!="warmup" or mode!=("full_first" if f<=s else "split_first"): raise ValueError("Invalid exploration policy")
+    else:
+        preferred="full_first" if u*s>=v*f else "split_first"
+        expected=preferred if reason=="recent_utility" else ("split_first" if preferred=="full_first" else "full_first")
+        if reason not in ("recent_utility","periodic_probe") or mode!=expected: raise ValueError("Invalid adaptive batch selection")
+
+
 def validate_capture_checks(state,now):
     """Separate bounded acquisition evidence from trade observations.
     A failed check never creates a frame, signal, fill or learning sample.
@@ -397,8 +449,8 @@ def validate_capture_checks(state,now):
     prior=None; recorded=set()
     keys={"rule","source","checked_at","watch_rule","watch_count","minimum","outcome",
           "fresh_count","frame_at","attempt_count","transport_failures","stale_rows","missing_trade_rows"}
-    for check in checks:
-        if not isinstance(check,dict) or set(check)!=keys or check["rule"]!=CHECK_RULE or check["source"]!=mis.SOURCE or check["outcome"] not in CHECK_OUTCOMES:
+    for index,check in enumerate(checks):
+        if not isinstance(check,dict) or set(check) not in (keys,keys|{"opening_policy","opening_requested"}) or check["rule"]!=CHECK_RULE or check["source"]!=mis.SOURCE or check["outcome"] not in CHECK_OUTCOMES:
             raise ValueError("Invalid capture check")
         stamp=close.timestamp(check["checked_at"])
         if not session(stamp) or stamp>now or (prior is not None and stamp<=prior):
@@ -413,6 +465,18 @@ def validate_capture_checks(state,now):
         attempts=check["attempt_count"]
         if not 1<=attempts<=WINDOW_MAX_ATTEMPTS or not 0<=check["transport_failures"]<=attempts or not 0<=check["stale_rows"]+check["missing_trade_rows"]<=attempts*MAX_WATCH or min(check["stale_rows"],check["missing_trade_rows"])<0:
             raise ValueError("Invalid acquisition diagnostic counts")
+        if "opening_policy" in check:
+            policy=check["opening_policy"]
+            validate_batch_policy(policy,n)
+            initial=check["opening_requested"]
+            if type(initial) is not int or initial!=(n if policy["mode"]=="full_first" else min(n,WINDOW_FALLBACK_BATCH)):
+                raise ValueError("Opening request size does not match selected batch")
+            prefix=checks[:index]
+            comparable=sum(c.get("watch_rule")==rule and c.get("watch_count")==n and "opening_policy" in c for c in prefix)
+            # A full ring may have truncated older evidence. Verify each
+            # decision whose complete bounded lookback is still retained.
+            if (len(checks)<MAX_CHECKS or comparable>=BATCH_HISTORY) and policy!=batch_policy(prefix,rule,n):
+                raise ValueError("Acquisition policy not derived from prior checks")
         d=sessions.get(day)
         if d and (len(d["watch"]["rows"])!=n or min_marks(d["watch"])!=m or d["watch"].get("selection_rule",RULE)!=rule):
             raise ValueError("Check watch does not match frozen session")
@@ -450,6 +514,11 @@ def record_capture_check(state,wl,diagnostics,changed,now):
            "frame_at":f["observed_at"] if f else None,"attempt_count":len(attempts),
            "transport_failures":sum(d.get("state")=="transport_unavailable" for d in attempts),
            "stale_rows":count("stale_trade"),"missing_trade_rows":count("missing_trade_price")}
+    opening=attempts[0].get("opening_policy")
+    if opening is not None:
+        if opening!=batch_policy(previous,check["watch_rule"],check["watch_count"]):
+            raise ValueError("Opening acquisition policy changed after request")
+        check.update(opening_policy=opening,opening_requested=attempts[0]["requested"])
     result=dict(state,capture_checks=(previous+[check])[-MAX_CHECKS:])
     validate(result,now)
     return result,True
@@ -613,6 +682,9 @@ def mobile_summary(state, now, release_sha):
     picks=last["plan"]["picks"] if last else []
     checks=state.get("capture_checks",[])
     last_check=checks[-1] if checks and (not last or close.timestamp(checks[-1]["checked_at"])>=close.timestamp(last["observed_at"])) else None
+    watch_rule=last_check["watch_rule"] if last_check else latest["watch"].get("selection_rule",RULE) if latest else None
+    watch_count=last_check["watch_count"] if last_check else len(latest["watch"]["rows"]) if latest else 0
+    next_batch=dict(watch_rule=watch_rule,watch_count=watch_count,policy=batch_policy(checks,watch_rule,watch_count)) if watch_count else None
     return {"schema_version":1,"scope":SCOPE,"rule":RULE,"release_sha":release_sha,
             "generated_at":now.astimezone(close.TZ).isoformat(),"source":mis.SOURCE,"ledger_sha256":close.digest(state),
             "observed_sessions":base["observed_sessions"],"observed_frames":sum(len(d["frames"]) for d in days),
@@ -626,7 +698,7 @@ def mobile_summary(state, now, release_sha):
             "watch_eligible_count":latest["watch"].get("eligible_count") if latest else None,
             "watch_liquidity":({k:latest["watch"]["liquidity"][k] for k in ("rule","report_day","matched_count")}
                                if latest and "liquidity" in latest["watch"] else None),
-            "latest_capture_check":last_check,
+            "latest_capture_check":last_check,"next_capture_policy":next_batch,
             "plan_state":last["plan"]["state"] if last else "waiting_first_observation",
             "pick_codes":picks,"previous_picks":frames[-2]["plan"]["picks"] if len(frames)>1 else None,
             "completed_proxy_trials":base["completed_proxy_trials"],"last_proxy_pnl":base["last_proxy_pnl"],
@@ -698,6 +770,7 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
     if previous is not None and start<=previous:
         return state,False,[{"state":"replay_guard"}]
     window={"rule":WINDOW_RULE,"source":mis.SOURCE,"started_at":start.isoformat(),"attempts":[]}
+    opening=batch_policy(state.get("capture_checks",[]),wl.get("selection_rule",RULE),len(wl["rows"]))
     requested_counts=Counter()
     for attempt in range(1,WINDOW_MAX_ATTEMPTS+1):
         before=clock()
@@ -714,10 +787,12 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
         # Initial full-scope read, then bounded rotating sub-batches. A failed
         # or stale response does not starve the other identities, and no
         # separate source or relaxed freshness is introduced.
-        if attempt>1:
+        if attempt>1 or opening["mode"]=="split_first":
             requested=sorted(requested,key=lambda k:(requested_counts[k],k))[:WINDOW_FALLBACK_BATCH]
         requested_counts.update(requested)
-        entry={"attempt":attempt,"requested":len(requested),"min_marks":min_marks(wl),"batch_mode":"full" if attempt==1 else "rotating_subset"}
+        entry={"attempt":attempt,"requested":len(requested),"min_marks":min_marks(wl),"batch_mode":"full" if attempt==1 and opening["mode"]=="full_first" else "rotating_subset"}
+        if attempt==1:
+            entry["opening_policy"]=opening
         try:
             payload=fetch(["tse_"+k+".tw" for k in requested])
         except (urllib.error.URLError,TimeoutError):
