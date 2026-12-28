@@ -1355,6 +1355,66 @@
       "direction": "up",
       "feature": 0.09977324263038545,
       "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "2033",
+      "market": "TWSE",
+      "signal_date": "2026-12-28",
+      "recorded_at": "2026-12-28T11:24:10.614898+00:00",
+      "reference_close": 78.1,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261228&type=ALLBUT0999&response=json",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09999999999999987,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "2851",
+      "market": "TWSE",
+      "signal_date": "2026-12-28",
+      "recorded_at": "2026-12-28T11:24:10.614907+00:00",
+      "reference_close": 50.7,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261228&type=ALLBUT0999&response=json",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09978308026030369,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "1536",
+      "market": "TWSE",
+      "signal_date": "2026-12-28",
+      "recorded_at": "2026-12-28T11:24:10.614910+00:00",
+      "reference_close": 46.35,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261228&type=ALLBUT0999&response=json",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09964412811387913,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "8374",
+      "market": "TWSE",
+      "signal_date": "2026-12-28",
+      "recorded_at": "2026-12-28T11:24:10.614912+00:00",
+      "reference_close": 75.1,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261228&type=ALLBUT0999&response=json",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09956076134699843,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "6706",
+      "market": "TWSE",
+      "signal_date": "2026-12-28",
+      "recorded_at": "2026-12-28T11:24:10.614913+00:00",
+      "reference_close": 92.8,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261228&type=ALLBUT0999&response=json",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.0995260663507107,
+      "status": "shadow_only_no_execution"
     }
   ]
 }
