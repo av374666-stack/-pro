@@ -72,6 +72,8 @@ jobs:
       - name: Verify lossless current listed financial projection against archived data
         run: |
           python tests/test_listed_financial_projection.py
+          python -m unittest discover -s tests -p test_financial_archive.py -v
+          python scripts/update_fundamentals.py --verify-migration
           python scripts/listed_financial_projection.py --source data/fundamentals.json --output "$RUNNER_TEMP/listed-fundamentals.json"
       - name: Install browser test dependencies
         run: |

@@ -105,9 +105,11 @@ def normalize(datasets):
 
 def refresh(old, loader=fetch):
     now=datetime.datetime.now(datetime.timezone.utc).isoformat()
-    datasets=old.get("datasets",{})
-    status={}
+    datasets=dict(old.get("datasets",{}))
+    status=dict(old.get("status",{}))
     for key, endpoint in SOURCES.items():
+        # Preserve the existing TPEx snapshot; listed stocks are the active scope.
+        if key.startswith("otc_"): continue
         url=(OTC_BASE if key.startswith('otc_') else BASE)+endpoint
         try:
             rows=loader(url)
@@ -124,13 +126,15 @@ def refresh(old, loader=fetch):
         except Exception as e:
             status[key]={"ok":False,"error":str(e),"count":len(datasets.get(key,{}).get("rows",[]))}
     return {**old,"schema_version":1,"attempted_at":now,"datasets":datasets,"status":status,"normalized":normalize(datasets)}
+def canonical(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
 def archive_shards(result, root=None):
-    """Additive, lossless snapshot shards; legacy database remains authoritative."""
+    """Write content-addressed lossless shards, including empty snapshots."""
     import gzip, hashlib
     root = root or PATH.parent / "fundamentals-shards"
     root.mkdir(parents=True, exist_ok=True)
-    def canonical(value):
-        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     manifest = {"schema_version": 1, "shards": []}
     for key, dataset in sorted(result.get("datasets", {}).items()):
         snapshots = [*dataset.get("history", []), {k:v for k,v in dataset.items() if k != "history"}]
@@ -143,6 +147,8 @@ def archive_shards(result, root=None):
                 else:
                     year = "unknown"
                 groups.setdefault(year, []).append([position, row])
+            if not groups:
+                groups["unknown"] = []
             for year, rows in sorted(groups.items()):
                 payload = canonical({"metadata": {k:v for k,v in snapshot.items() if k != "rows"}, "rows": rows})
                 digest = hashlib.sha256(payload).hexdigest()
@@ -160,18 +166,141 @@ def archive_shards(result, root=None):
     os.replace(tmp, root / "manifest.json")
     return manifest
 
+MAX_CURRENT_BYTES = 20 * 1024 * 1024
+MAX_SHARD_BYTES = 90 * 1024 * 1024
+
+
+def digest(payload):
+    import hashlib
+    return hashlib.sha256(payload).hexdigest()
+
+
+def restore_shards(root, marker, current):
+    """Strictly reconstruct every historical row and current snapshot.
+
+    The manifest and complete dataset digest are bound to the compact file.
+    A missing/corrupted shard cannot silently reduce historical coverage.
+    """
+    import gzip, re
+    raw = (root / "manifest.json").read_bytes()
+    if marker.get("schema_version") != 1 or digest(raw) != marker.get("manifest_sha256"):
+        raise ValueError("Financial archive manifest integrity failure")
+    manifest = json.loads(raw)
+    if manifest.get("schema_version") != 1 or not isinstance(manifest.get("shards"), list):
+        raise ValueError("Invalid financial archive manifest")
+    groups = {}
+    for entry in manifest["shards"]:
+        key, year, index, name, sha, count = (entry[k] for k in ("dataset","year","snapshot","path","sha256","count"))
+        if (key not in current or not re.fullmatch(r"[A-Za-z0-9_]+", key)
+                or not re.fullmatch(r"(?:[0-9]+|unknown)", year)
+                or not re.fullmatch(r"[0-9a-f]{64}", sha)
+                or name != f"{key}-{year}-{sha}.json.gz"
+                or type(index) is not int or index < 0 or type(count) is not int or count < 0):
+            raise ValueError("Invalid financial shard identity")
+        path = root / name
+        if path.stat().st_size > MAX_SHARD_BYTES:
+            raise ValueError("Financial shard exceeds publishing limit")
+        with gzip.open(path, "rb") as f:
+            payload = f.read(MAX_SHARD_BYTES+1)
+        if len(payload)>MAX_SHARD_BYTES or digest(payload) != sha:
+            raise ValueError("Financial shard content integrity failure")
+        shard = json.loads(payload)
+        metadata, rows = shard["metadata"], shard["rows"]
+        if not isinstance(metadata,dict) or "rows" in metadata or not isinstance(rows,list) or len(rows)!=count:
+            raise ValueError("Invalid financial shard payload")
+        record = groups.setdefault(key, {}).setdefault(index, {"metadata":metadata,"rows":{},"years":set()})
+        if record["metadata"] != metadata or year in record["years"]:
+            raise ValueError("Inconsistent or repeated financial shard")
+        record["years"].add(year)
+        for position,row in rows:
+            if type(position) is not int or position < 0 or position in record["rows"] or not isinstance(row,dict):
+                raise ValueError("Invalid or repeated financial row")
+            record["rows"][position] = row
+    restored = {}
+    if set(groups)!=set(current):
+        raise ValueError("Incomplete financial archive datasets")
+    for key,snapshots in groups.items():
+        if sorted(snapshots)!=list(range(len(snapshots))):
+            raise ValueError("Missing financial snapshot")
+        ordered = []
+        for i in range(len(snapshots)):
+            rec = snapshots[i]
+            by_position = rec["rows"]
+            if sorted(by_position)!=list(range(len(by_position))):
+                raise ValueError("Missing financial row")
+            ordered.append(dict(rec["metadata"], rows=[by_position[j] for j in range(len(by_position))]))
+        if canonical(ordered[-1]) != canonical(current[key]):
+            raise ValueError("Current financial snapshot differs from archive")
+        restored[key] = dict(ordered[-1], history=ordered[:-1])
+    if digest(canonical(restored)) != marker.get("datasets_sha256"):
+        raise ValueError("Financial archive full dataset integrity failure")
+    return restored
+
+
+def read_snapshot(path, root):
+    old=json.loads(path.read_text(encoding="utf-8")) if path.exists() and path.stat().st_size else {}
+    marker=old.pop("history_archive",None)
+    if marker is not None:
+        old["datasets"]=restore_shards(root,marker,old["datasets"])
+    return old
+
+
+def write_snapshot(result, path, root):
+    """Publish a small compatible current file plus a reversible archive.
+
+    Only one Git commit may publish these two components together.
+    No history is removed until the complete reconstruction matches.
+    """
+    import tempfile
+    datasets={key:dict(ds,history=ds.get("history",[]),rows=ds.get("rows",[]))
+              for key,ds in result.get("datasets",{}).items()}
+    archive_shards(dict(result,datasets=datasets), root)
+    current={key:{k:v for k,v in ds.items() if k!="history"} for key,ds in datasets.items()}
+    marker={"schema_version":1,"manifest_sha256":digest((root/"manifest.json").read_bytes()),
+            "datasets_sha256":digest(canonical(datasets))}
+    restored=restore_shards(root,marker,current)
+    if canonical(restored)!=canonical(datasets):
+        raise ValueError("Financial history migration is not lossless")
+    compact=dict(result,datasets=current,history_archive=marker)
+    payload=canonical(compact)
+    if len(payload)>MAX_CURRENT_BYTES:
+        raise ValueError("Current financial snapshot exceeds bounded publishing size")
+    path.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix=path.name+".",suffix=".tmp",dir=path.parent)
+    try:
+        with os.fdopen(fd,"wb") as f:
+            f.write(payload)
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+    return {"current_bytes":len(payload),"datasets":len(datasets),
+            "history_snapshots":sum(len(ds["history"]) for ds in datasets.values()),
+            "history_rows":sum(len(s["rows"]) for ds in datasets.values() for s in ds["history"]),
+            "manifest_sha256":marker["manifest_sha256"]}
+
+
 def main():
-    old=json.loads(PATH.read_text(encoding="utf-8")) if PATH.exists() and PATH.stat().st_size else {}
-    if "--normalize-only" in __import__("sys").argv:
-        result={**old,"normalized":normalize(old.get("datasets",{}))}
-        if not result["normalized"]:
-            raise ValueError("No normalized financial rows")
-    else:
-        result=refresh(old)
-    archive_shards(result)
-    PATH.parent.mkdir(exist_ok=True)
-    tmp=PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(result,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
-    os.replace(tmp,PATH)
+    import sys,tempfile
+    root=PATH.parent/"fundamentals-shards"
+    old=read_snapshot(PATH,root)
+    if "--verify-migration" in sys.argv:
+        # CI reads the actual checked-out archive, never requests new data.
+        with tempfile.TemporaryDirectory() as tmp:
+            path=pathlib.Path(tmp)/"fundamentals.json"
+            archive=pathlib.Path(tmp)/"fundamentals-shards"
+            result=write_snapshot(old,path,archive)
+            expected={key:dict(ds,history=ds.get("history",[]),rows=ds.get("rows",[]))
+                      for key,ds in old.get("datasets",{}).items()}
+            replay=read_snapshot(path,archive)
+            if canonical(replay["datasets"])!=canonical(expected) or replay.get("normalized")!=old.get("normalized"):
+                raise ValueError("Actual financial migration verification failed")
+            if not expected or not replay.get("normalized"):
+                raise ValueError("No actual financial rows")
+            print("PASS actual financial archive migration",json.dumps(result))
+        return
+    result=refresh(old)
+    if not result.get("normalized"):
+        raise ValueError("No normalized financial rows")
+    print("PASS financial archive reconstruction",json.dumps(write_snapshot(result,PATH,root)))
     print(json.dumps(result["status"],ensure_ascii=False))
 if __name__=="__main__": main()

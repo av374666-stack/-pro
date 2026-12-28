@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - scripts/update_fundamentals.py
+      - tests/test_financial_archive.py
       - .github/workflows/fundamentals.yml
 permissions:
   contents: write
@@ -31,6 +32,7 @@ jobs:
           result=refresh(old,unavailable)
           assert result["datasets"]["income"]["rows"]==old["datasets"]["income"]["rows"]
           assert not any(s["ok"] for s in result["status"].values())
+          assert set(result["status"])=={"income","balance","revenue","dividend"}
           from scripts.update_fundamentals import normalize
           sample={"公司代號":"2330","出表日期":"1151201","年度":"115","季別":"3","基本每股盈餘（元）":"78.75","營業收入":"100","營業毛利（毛損）":"60"}
           balance={"公司代號":"2330","出表日期":"1151201","年度":"115","季別":"3","資產總計":"100","負債總計":"30"}
@@ -39,32 +41,24 @@ jobs:
           assert n[0]["ttm_eps"] is None and n[0]["historical_verified"] is False
           assert normalize({"income":{"rows":[sample,sample]}})==[]
           PY
-      - name: Normalize existing official snapshot before network refresh
+      - name: Verify lossless financial archive migration
         run: |
-          python scripts/update_fundamentals.py --normalize-only
+          python -m unittest discover -s tests -p test_financial_archive.py -v
+          python scripts/update_fundamentals.py --verify-migration
+      - name: Refresh listed financial disclosures and preserve complete history
+        run: python scripts/update_fundamentals.py
+      - name: Publish current file and complete verified archive atomically
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/fundamentals.json data/fundamentals-shards
           python - <<'PY'
-          import json
-          d=json.load(open("data/fundamentals.json"))
-          assert d["normalized"]
-          print("Normalized rows:",len(d["normalized"]))
+          import pathlib
+          for p in pathlib.Path("data/fundamentals-shards").iterdir():
+              assert p.is_file() and p.stat().st_size < 100*1024*1024, p
+          assert pathlib.Path("data/fundamentals.json").stat().st_size < 20*1024*1024
           PY
-      - name: Publish normalized snapshot
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data/fundamentals.json
-          if ! git diff --cached --quiet; then
-            git commit -m 'Normalize archived official disclosures'
-            git pull --rebase
-            git push
-          fi
-      - run: python scripts/update_fundamentals.py
-      - name: Publish disclosure status and data
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data/fundamentals.json
           git diff --cached --quiet && exit 0
-          git commit -m 'Refresh official financial disclosures'
+          git commit -m 'Refresh listed financial disclosures with lossless history shards'
           git pull --rebase
           git push
