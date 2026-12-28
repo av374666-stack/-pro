@@ -258,6 +258,111 @@ class Intraday(unittest.TestCase):
         with self.assertRaises(ValueError):
             i.capture_with_retry(i.empty(),self.snap,self.ref,self.wl,clock=lambda:self.now,fetch=MagicMock(side_effect=ValueError("Unexpected quote destination")),sleep=MagicMock(),minimum=30)
 
+    def test_bounded_window_reaches_unchanged_threshold_from_partial_receipts(self):
+        at=[self.now]
+        codes=list(self.wl["rows"])
+        requests=[]
+        def fetch(channels):
+            requests.append(channels)
+            at[0]+=dt.timedelta(seconds=1)
+            q=self.quotes(at[0],102)
+            wanted=set(codes[:3] if len(requests)==1 else codes[3:16])
+            q["rows"]=[r for r in q["rows"] if r["code"] in wanted and "tse_"+r["code"]+".tw" in channels]
+            return q
+        def sleep(seconds): at[0]+=dt.timedelta(seconds=seconds)
+        s,ok,diag=i.capture_bounded_window(i.empty(),self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
+        self.assertTrue(ok)
+        self.assertEqual(len(requests),2)
+        self.assertEqual(len(requests[1]),17)
+        frame=s["sessions"][0]["frames"][0]
+        self.assertEqual(len(frame["marks"]),16)
+        self.assertEqual(frame["plan"]["state"],"research_plan")
+        self.assertEqual(diag[-1]["min_marks"],16)
+        self.assertEqual(diag[-1]["receipts"],2)
+        self.assertEqual(frame["marks"],i.window_marks(frame["capture_window"],self.wl,at[0]))
+        self.assertEqual(len(frame["capture_window"]["attempts"][0]["marks"]),3)
+        self.assertEqual(len(frame["capture_window"]["attempts"][1]["marks"]),13)
+        frame["marks"][codes[0]]["price"]=999
+        with self.assertRaises(ValueError): i.validate(s,at[0])
+
+    def test_window_expired_quotes_not_counted_and_hard_limit(self):
+        at=[self.now]
+        codes=list(self.wl["rows"])
+        calls=[]
+        def fetch(channels):
+            calls.append(channels)
+            at[0]+=dt.timedelta(seconds=1)
+            q=self.quotes(at[0],102,offset=59 if len(calls)==1 else 1)
+            wanted=set(codes[:3] if len(calls)==1 else codes[3:16] if len(calls)==2 else [])
+            q["rows"]=[r for r in q["rows"] if r["code"] in wanted and "tse_"+r["code"]+".tw" in channels]
+            return q
+        def sleep(seconds): at[0]+=dt.timedelta(seconds=seconds)
+        s,ok,diag=i.capture_bounded_window(i.empty(),self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
+        self.assertTrue(ok)
+        self.assertLessEqual(len(calls),i.WINDOW_MAX_ATTEMPTS)
+        frame=s["sessions"][0]["frames"][0]
+        self.assertEqual(len(frame["marks"]),13)
+        self.assertEqual(frame["plan"]["state"],"observe_incomplete")
+        self.assertTrue(set(codes[:3]).isdisjoint(frame["marks"]))
+        self.assertLessEqual(diag[-1]["elapsed_seconds"],i.WINDOW_MAX_SECONDS)
+        self.assertEqual(frame["plan"]["picks"],[])
+
+    def test_window_conflicting_trade_and_strict_receipt_replay(self):
+        now=self.now
+        code=next(iter(self.wl["rows"]))
+        stamp=now.isoformat()
+        a=dict(received_at=(now+dt.timedelta(seconds=1)).isoformat(),requested=[code],marks={code:dict(quote_time=stamp,price=102)})
+        b=dict(received_at=(now+dt.timedelta(seconds=2)).isoformat(),requested=[code],marks={code:dict(quote_time=stamp,price=103)})
+        w=dict(rule=i.WINDOW_RULE,source=mis.SOURCE,started_at=stamp,attempts=[a,b])
+        self.assertEqual(i.window_marks(w,self.wl,now+dt.timedelta(seconds=3)),{})
+        b["marks"][code]["price"]=102
+        self.assertEqual(i.window_marks(w,self.wl,now+dt.timedelta(seconds=3))[code]["price"],102)
+        b["received_at"]=(now+dt.timedelta(seconds=4)).isoformat()
+        with self.assertRaises(ValueError): i.window_marks(w,self.wl,now+dt.timedelta(seconds=3))
+        b["received_at"]=(now+dt.timedelta(seconds=2)).isoformat()
+        with self.assertRaises(ValueError): i.window_marks(w,self.wl,now+dt.timedelta(seconds=41))
+        with self.assertRaises(ValueError): i.window_marks(w,self.wl,now+dt.timedelta(seconds=3),previous=now)
+
+    def test_window_preserves_historical_frame_and_cannot_reuse_prior_trade(self):
+        s,ok=self.step(i.empty(),self.now,102)
+        self.assertTrue(ok)
+        first=i.close.canonical(s["sessions"][0]["frames"][0])
+        at=[self.now+dt.timedelta(seconds=10)]
+        def fetch(channels):
+            at[0]+=dt.timedelta(seconds=1)
+            q=self.quotes(at[0],102,offset=15)
+            q["rows"]=q["rows"][:1]
+            return q
+        def sleep(seconds): at[0]+=dt.timedelta(seconds=seconds)
+        # At least one new trade must follow the former decision, not merely
+        # be present in a later HTTP receipt. The first request's mark is old.
+        updated,ok,diag=i.capture_bounded_window(s,self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
+        self.assertTrue(ok)
+        self.assertEqual(i.close.canonical(updated["sessions"][0]["frames"][0]),first)
+        self.assertEqual(diag[0]["valid_marks"],0)
+        self.assertTrue(all(i.close.timestamp(q["quote_time"])>self.now for q in updated["sessions"][0]["frames"][-1]["marks"].values()))
+        at[0]+=dt.timedelta(seconds=30)
+        newer,ok,_=i.capture_bounded_window(updated,self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
+        self.assertTrue(ok)
+        self.assertEqual(i.close.canonical(newer["sessions"][0]["frames"][0]),first)
+        del newer["sessions"][0]["frames"][-1]["capture_window"]
+        with self.assertRaises(ValueError): i.validate(newer,at[0])
+
+    def test_window_overrun_never_commits_partial_old_snapshot(self):
+        at=[self.now]
+        calls=[]
+        def fetch(channels):
+            calls.append(channels)
+            at[0]+=dt.timedelta(seconds=1 if len(calls)==1 else 41)
+            q=self.quotes(at[0],102)
+            q["rows"]=q["rows"][:3]
+            return q
+        def sleep(seconds): at[0]+=dt.timedelta(seconds=seconds)
+        s,ok,diag=i.capture_bounded_window(i.empty(),self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
+        self.assertFalse(ok)
+        self.assertEqual(s,i.empty())
+        self.assertEqual(diag[-1]["state"],"window_expired")
+
     def test_session_bounds_and_no_backfill(self):
         for now in [self.now.replace(hour=8),self.now.replace(hour=14),self.now-dt.timedelta(days=2)]:
             self.assertEqual(self.step(i.empty(),now,102),(i.empty(),False))

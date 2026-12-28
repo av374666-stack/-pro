@@ -32,6 +32,11 @@ MIN_PAIRS = 5
 PAIR_WINDOW = 10
 STAGED_RULE = "prospective_five_frame_split_v1"
 BATCH_SLOT = SLOT//2
+WINDOW_RULE = "bounded_fresh_trade_window_v1"
+WINDOW_MAX_SECONDS = 40
+WINDOW_MAX_ATTEMPTS = 5
+WINDOW_RETRY_SECONDS = 5
+WINDOW_REQUEST_RESERVE = 15
 
 def session(now):
     if now.tzinfo is None:
@@ -99,6 +104,43 @@ def marks(payload, watchlist, now):
         except (KeyError,TypeError,ValueError):
             continue
     return result
+
+def window_marks(window,wl,now,previous=None):
+    """Replay a prospective bounded observation window, never a price average.
+    Select the newest independently verified trade for each fixed identity.
+    Reject conflicting values for the same identity/timestamp. Enforce the
+    existing freshness threshold both at each receipt and at decision time.
+    """
+    if (not isinstance(window,dict) or window.get("rule")!=WINDOW_RULE or
+        window.get("source")!=mis.SOURCE or not isinstance(window.get("attempts"),list)
+        or len(window["attempts"])>WINDOW_MAX_ATTEMPTS):
+        raise ValueError("Invalid capture window")
+    started=close.timestamp(window["started_at"])
+    if not session(started) or not session(now) or started.astimezone(close.TZ).date()!=now.astimezone(close.TZ).date() or not 0<=(now-started).total_seconds()<=WINDOW_MAX_SECONDS or (previous is not None and started<=previous):
+        raise ValueError("Invalid capture window bounds")
+    latest={}; seen={}; conflicts=set(); last_receipt=None
+    for attempt in window["attempts"]:
+        receipt=close.timestamp(attempt["received_at"])
+        requested=attempt["requested"]
+        values=attempt["marks"]
+        if (not session(receipt) or not started<=receipt<=now or (last_receipt is not None and receipt<=last_receipt)
+            or not isinstance(requested,list) or not requested or len(requested)!=len(set(requested))
+            or not set(requested)<=set(wl["rows"]) or not isinstance(values,dict) or not set(values)<=set(requested)):
+            raise ValueError("Invalid window receipt or identity")
+        for code,q in values.items():
+            stamp=close.timestamp(q["quote_time"])
+            if (not session(stamp) or stamp.astimezone(close.TZ).date()!=now.astimezone(close.TZ).date()
+                or not 0<=(receipt-stamp).total_seconds()<=MAX_AGE or not close.positive(q["price"])
+                or (previous is not None and stamp<=previous)):
+                raise ValueError("Invalid trade at window receipt")
+            key=(code,stamp)
+            if key in seen and seen[key]!=q["price"]:
+                conflicts.add(code)
+            seen[key]=q["price"]
+            if code not in latest or stamp>latest[code][0]:
+                latest[code]=(stamp,{"quote_time":stamp.isoformat(),"price":q["price"]})
+        last_receipt=receipt
+    return {code:q for code,(stamp,q) in latest.items() if code not in conflicts and 0<=(now-stamp).total_seconds()<=MAX_AGE}
 
 def plan(watchlist, current):
     if set(current)!=set(watchlist["rows"]):
@@ -270,6 +312,7 @@ def validate(state,now):
     seen_adaptive=False
     seen_v2=False
     seen_staged=False
+    seen_window=False
     for day in state["sessions"]:
         date=close.date(day["day"])
         if prior_day is not None and date<=prior_day:
@@ -308,6 +351,12 @@ def validate(state,now):
                     or (previous is not None and stamp<=previous)):
                     raise ValueError("Stale or repeated quote")
                 last_marks[code]=stamp
+            if "capture_window" in f:
+                seen_window=True
+                if f["marks"]!=window_marks(f["capture_window"],wl,t,previous):
+                    raise ValueError("Capture window marks not reproducible")
+            elif seen_window:
+                raise ValueError("Capture window policy downgrade")
             if "adaptive" in f:
                 seen_adaptive=True
                 expected_plan,expected_adaptive=adaptive_plan(wl,f["marks"],prior_pairs)
@@ -331,7 +380,7 @@ def validate(state,now):
         prior_day=date
     return state
 
-def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS):
+def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS,*,window=None):
     validate(state,now)
     if not session(now):
         return state,False
@@ -347,17 +396,22 @@ def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS):
     frames=old["frames"] if old else []
     if len(frames)>=MAX_FRAMES:
         return state,False
-    current=marks(payload,wl,now)
-    if frames:
-        previous=close.timestamp(frames[-1]["observed_at"])
-        if now<=previous:
-            return state,False
-        current={k:q for k,q in current.items() if close.timestamp(q["quote_time"])>previous}
+    previous=close.timestamp(frames[-1]["observed_at"]) if frames else None
+    if previous is not None and now<=previous:
+        return state,False
+    if window is not None:
+        current=window_marks(window,wl,now,previous)
+    else:
+        current=marks(payload,wl,now)
+        if previous is not None:
+            current={k:q for k,q in current.items() if close.timestamp(q["quote_time"])>previous}
     if not current:
         return state,False
     decision,adaptive=adaptive_plan(wl,current,paired_history(sessions))
     frame={"observed_at":now.isoformat(),"identity_sha256":ref["source_sha256"],
            "snapshot_sha256":close.digest(snapshot),"marks":current,"plan":decision,"adaptive":adaptive,"staged":staged_plan(decision)}
+    if window is not None:
+        frame["capture_window"]=window
     day={"day":today,"watch":wl,"frames":frames+[frame]}
     result=dict(state,sessions=(sessions[:-1] if old else sessions)+[day])
     validate(result,now)
@@ -454,6 +508,80 @@ def capture_with_retry(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=None,
             sleep(5)
     return state,False,diagnostics
 
+def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=None,minimum=close.MINIMUM_ROWS):
+    """Collect only same-source trade observations within a fixed live window.
+    Query insufficient/soon-expiring identities again, no cross-window reuse.
+    Stop at the unchanged coverage threshold or hard request/time limits.
+    """
+    clock=clock or (lambda:dt.datetime.now(close.TZ))
+    fetch=fetch or mis.fetch_quotes
+    sleep=sleep or time.sleep
+    start=clock()
+    diagnostics=[]
+    if not session(start):
+        return state,False,[{"state":"outside_session"}]
+    validate(state,start)
+    last=state["sessions"][-1] if state["sessions"] else None
+    previous=close.timestamp(last["frames"][-1]["observed_at"]) if last and last["day"]==start.astimezone(close.TZ).date().isoformat() else None
+    if previous is not None and start<=previous:
+        return state,False,[{"state":"replay_guard"}]
+    window={"rule":WINDOW_RULE,"source":mis.SOURCE,"started_at":start.isoformat(),"attempts":[]}
+    for attempt in range(1,WINDOW_MAX_ATTEMPTS+1):
+        before=clock()
+        if not session(before) or not 0<=(before-start).total_seconds()<=WINDOW_MAX_SECONDS-WINDOW_REQUEST_RESERVE:
+            break
+        available=window_marks(window,wl,before,previous)
+        if len(available)>=min_marks(wl):
+            break
+        # Refresh quotes with less than the request reserve remaining, otherwise
+        # ask only for currently missing identities. Preserve fixed daily watch.
+        requested=[k for k in wl["rows"] if k not in available or (before-close.timestamp(available[k]["quote_time"])).total_seconds()>MAX_AGE-WINDOW_REQUEST_RESERVE]
+        if not requested:
+            break
+        entry={"attempt":attempt,"requested":len(requested),"min_marks":min_marks(wl)}
+        try:
+            payload=fetch(["tse_"+k+".tw" for k in requested])
+        except (urllib.error.URLError,TimeoutError):
+            entry["state"]="transport_unavailable"
+        except json.JSONDecodeError:
+            entry["state"]="invalid_json"
+        else:
+            now=clock()
+            if not session(now) or not 0<=(now-start).total_seconds()<=WINDOW_MAX_SECONDS:
+                entry["state"]="window_expired"
+                diagnostics.append(entry)
+                return state,False,diagnostics
+            try:
+                receipt=close.timestamp(payload["as_of"])
+            except (KeyError,TypeError,ValueError):
+                receipt=None
+            prior_receipt=close.timestamp(window["attempts"][-1]["received_at"]) if window["attempts"] else None
+            if receipt is None or not before<=receipt<=now or (prior_receipt is not None and receipt<=prior_receipt):
+                entry["state"]="invalid_receipt"
+            else:
+                valid=marks(payload,wl,now)
+                valid={k:q for k,q in valid.items() if k in requested and (previous is None or close.timestamp(q["quote_time"])>previous)}
+                window["attempts"].append({"received_at":receipt.isoformat(),"requested":requested,"marks":valid})
+                entry.update(state="observed",source_fresh=payload.get("fresh",len(payload.get("rows",[]))),valid_marks=len(valid),
+                             window_marks=len(window_marks(window,wl,now,previous)),source_diagnostics=payload.get("diagnostics",{}))
+        diagnostics.append(entry)
+        now=clock()
+        if not session(now) or not 0<=(now-start).total_seconds()<=WINDOW_MAX_SECONDS:
+            return state,False,diagnostics+[{"state":"window_expired"}]
+        if len(window_marks(window,wl,now,previous))>=min_marks(wl) or attempt==WINDOW_MAX_ATTEMPTS or (now-start).total_seconds()+WINDOW_RETRY_SECONDS>WINDOW_MAX_SECONDS-WINDOW_REQUEST_RESERVE:
+            break
+        sleep(WINDOW_RETRY_SECONDS)
+    decision=clock()
+    if not session(decision) or not 0<=(decision-start).total_seconds()<=WINDOW_MAX_SECONDS:
+        return state,False,diagnostics+[{"state":"window_expired"}]
+    current=window_marks(window,wl,decision,previous)
+    if not current:
+        return state,False,diagnostics+[{"state":"no_fresh_window_marks","window_marks":0,"min_marks":min_marks(wl)}]
+    result,changed=advance(state,snapshot,ref,None,decision,minimum,window=window)
+    diagnostics.append({"state":"recorded" if changed else "replay_or_watch_guard","window_marks":len(current),
+                        "min_marks":min_marks(wl),"receipts":len(window["attempts"]),"elapsed_seconds":round((decision-start).total_seconds(),3)})
+    return result,changed,diagnostics
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--ledger",type=Path,default=Path("data/listed-intraday.json"))
@@ -482,7 +610,7 @@ def main():
     if not wl or not session(now):
         print("TWSE intraday: no eligible bounded watch list")
         return
-    state,changed,diagnostics=capture_with_retry(state,snapshot,ref,wl)
+    state,changed,diagnostics=capture_bounded_window(state,snapshot,ref,wl)
     now=dt.datetime.now(close.TZ)
     print("TWSE intraday capture diagnostics:",json.dumps(diagnostics,ensure_ascii=False,sort_keys=True))
     if changed:
