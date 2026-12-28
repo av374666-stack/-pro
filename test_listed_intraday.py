@@ -168,6 +168,67 @@ class Intraday(unittest.TestCase):
                  "fetched_at":"2026-12-24T18:00:00+08:00","tables":[{"fields":["證券代號","成交筆數","收盤價"],
                  "data":[[k,f"{int(k):,}",str(p)] for k,p in prices.items()]}]}
         return archive
+    def test_preopen_verified_archive_repair_readiness_and_no_market_sample(self):
+        import tempfile,json,copy
+        from pathlib import Path
+        archive=self.liquidity_fixture()
+        at=self.now.replace(hour=8,minute=40)
+        self.ref["retrieved_at"]=at.isoformat()
+        calls=[]
+        def fetch(day,market,*,root):
+            self.assertEqual((day.isoformat(),market),("2026-12-24","twse"))
+            calls.append(day)
+            path=root/"twse"/"20261224.json";path.parent.mkdir()
+            path.write_text(json.dumps(archive),encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            result=i.prepare_opening(self.snap,self.ref,at,root,minimum=30,archive_fetch=fetch,clock=lambda:at)
+            self.assertEqual(result["status"],"ready_liquidity")
+            self.assertTrue(result["archive_repaired"]);self.assertEqual(len(calls),1)
+            path=root/"20261224.json";before=path.read_bytes()
+            again=i.prepare_opening(self.snap,self.ref,at,root,minimum=30,archive_fetch=fetch,clock=lambda:at)
+            self.assertFalse(again["archive_repaired"]);self.assertEqual(path.read_bytes(),before);self.assertEqual(len(calls),1)
+            state,ok=i.record_opening_readiness(i.empty(),result,at)
+            self.assertTrue(ok);self.assertEqual(state["sessions"],[])
+            d=i.mobile_summary(state,at,"a"*40)
+            self.assertEqual(d["opening_readiness"]["minimum"],16)
+            self.assertEqual(d["next_capture_policy"]["watch_count"],20)
+            self.assertEqual(d["observed_frames"],0);self.assertEqual(d["completed_proxy_trials"],0)
+            self.assertFalse(d["real_orders"])
+            bad=copy.deepcopy(state);bad["opening_readiness"]["minimum"]=15
+            with self.assertRaises(ValueError):i.validate(bad,at)
+            path.write_text("{}",encoding="utf-8")
+            fallback=i.prepare_opening(self.snap,self.ref,at,root,minimum=30,archive_fetch=fetch,clock=lambda:at)
+            self.assertEqual(fallback["status"],"ready_fallback");self.assertEqual(path.read_text(),"{}")
+            excluded=i.prepare_opening(self.snap,None,at,root,minimum=30,archive_fetch=fetch,clock=lambda:at)
+            self.assertEqual(excluded["status"],"blocked_identity")
+            blocked,ok=i.record_opening_readiness(state,excluded,at+dt.timedelta(minutes=1))
+            self.assertTrue(ok);self.assertIsNone(i.mobile_summary(blocked,at+dt.timedelta(minutes=1),"a"*40)["next_capture_policy"])
+            self.assertIsNone(i.prepare_opening(self.snap,self.ref,self.now,root,minimum=30,archive_fetch=fetch,clock=lambda:self.now))
+            # A subsequent real capture supersedes preopen readiness display.
+            self.wl=result["watch"]
+            state,ok=i.advance(state,self.snap,self.ref,self.quotes(self.now,102),self.now,minimum=30,liquidity_archive=archive)
+            self.assertTrue(ok);self.assertIsNone(i.mobile_summary(state,self.now,"a"*40)["opening_readiness"])
+
+    def test_targeted_opening_archive_rejects_wrong_date_and_destination(self):
+        import tempfile,json
+        from pathlib import Path
+        day=dt.date(2026,12,24);archive=self.liquidity_fixture()
+        payload=dict(stat="OK",date="20261224",tables=archive["tables"])
+        with tempfile.TemporaryDirectory() as root:
+            root=Path(root)
+            def fake(raw,url):
+                r=MagicMock();response=r.__enter__.return_value
+                response.geturl.return_value=url;response.read.return_value=json.dumps(raw).encode()
+                return r
+            with patch("urllib.request.urlopen",return_value=fake(dict(payload,date="20261223"),i.liquidity_source(day.isoformat()))):
+                with self.assertRaises(ValueError):i.fetch_prior_opening_archive(day,"twse",root=root)
+            with patch("urllib.request.urlopen",return_value=fake(payload,"https://example.invalid/")):
+                with self.assertRaises(ValueError):i.fetch_prior_opening_archive(day,"twse",root=root)
+            self.assertEqual(list(root.iterdir()),[])
+            with patch("urllib.request.urlopen",return_value=fake(payload,i.liquidity_source(day.isoformat()))):
+                i.fetch_prior_opening_archive(day,"twse",root=root)
+            self.assertEqual(json.loads((root/"twse"/"20261224.json").read_text())["date"],day.isoformat())
     def test_liquidity_prior_transactions_preserve_diversity_and_gate(self):
         archive=self.liquidity_fixture()
         original=i.watch(self.snap,self.ref,self.now,minimum=30)

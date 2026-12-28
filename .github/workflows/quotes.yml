@@ -1,32 +1,74 @@
 name: Official Taiwan quotes
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - refresh_quotes.py
+      - test_refresh_quotes.py
+      - .github/workflows/quotes.yml
   push:
+    branches: [main]
     paths:
       - refresh_quotes.py
       - test_refresh_quotes.py
       - .github/workflows/quotes.yml
   schedule:
     - cron: '30 10 * * 1-5'
+    # 08:15 Taiwan: targeted listed-market preopen repair; no extra TPEx requests.
+    - cron: '15 0 * * 1-5'
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: official-quotes
+  group: official-quotes-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
 jobs:
-  refresh:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest test_refresh_quotes -v
+  refresh:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m unittest -v
-      - run: python refresh_quotes.py
+      - name: Refresh official snapshot or bounded listed-only preopen repair
+        timeout-minutes: 8
+        env:
+          PREOPEN: ${{ github.event_name == 'schedule' && github.event.schedule == '15 0 * * 1-5' }}
+          MAIN_CODE_PUSH: ${{ github.event_name == 'push' }}
+        run: |
+          if [ "$PREOPEN" = "true" ]; then
+            python refresh_quotes.py --twse-preopen
+          elif [ "$MAIN_CODE_PUSH" = "true" ]; then
+            python refresh_quotes.py --twse-prepare
+          else
+            python refresh_quotes.py
+          fi
       - name: Publish validated snapshot
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/quotes.json
-          git diff --cached --quiet || git commit -m "Refresh official daily quotes"
-          git push
+          git diff --cached --quiet && exit 0
+          git commit -m "Refresh official daily quotes"
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then git rebase --abort || true; exit 1; fi
+            if git push origin HEAD:main; then exit 0; fi
+            sleep $((5 * attempt))
+          done
+          exit 1

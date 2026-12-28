@@ -166,6 +166,16 @@ const ie={staged:stagedEmpty,schema_version:1,scope:"twse_intraday_trade_proxy_r
  planned_budget_cap:0,unallocated_budget:100000,real_orders:false,execution_verified:false,production_eligible:false,portfolio_performance_verified:false};
 const checked=d=>paper.dailyIntradayEvidence(d,"a".repeat(40),Date.parse("2026-12-28T11:01:00+08:00"));
 assert.equal(checked(ie),ie);
+const openingReady={rule:"prospective_preopen_readiness_v1",checked_at:"2026-12-28T08:40:00+08:00",status:"ready_liquidity",baseline_day:"2026-12-24",watch_count:20,minimum:16,market_covered:800,market_universe:1000,archive_repaired:true};
+const openingSummary={...ie,opening_readiness:openingReady,next_capture_policy:{watch_count:20,watch_rule:"prior_close_diverse_watch_v2",policy:{rule:"prospective_opening_batch_v1",mode:"full_first",reason:"warmup",full_windows:0,split_windows:0,full_utility:0,split_utility:0}}};
+assert.equal(checked(openingSummary),openingSummary);
+assert.match(paper.dailyIntradayBrief(openingSummary),/前日活躍名單已準備.*等待實際盤中觀察/);
+for(const bad of [{...openingReady,checked_at:"2026-12-28T09:00:00+08:00"},{...openingReady,minimum:15},{...openingReady,baseline_day:"2026-12-28"},{...openingReady,status:"blocked_baseline"},{...openingReady,market_covered:500}])assert.equal(checked({...openingSummary,opening_readiness:bad}),null);
+const openingBlocked={...openingReady,status:"blocked_baseline",baseline_day:null,watch_count:0,minimum:0,market_covered:0,market_universe:0,archive_repaired:false};
+const blockedSummary={...ie,opening_readiness:openingBlocked,next_capture_policy:null};
+assert.equal(checked(blockedSummary),blockedSummary);
+assert.match(paper.dailyIntradayBrief(blockedSummary),/收盤基準未核驗・觀望/);
+
 const iRecord={...ie,observed_sessions:1,observed_frames:3,last_day:"2026-12-28",last_observed_at:"2026-12-28T10:30:00+08:00",
  last_frame_count:3,watch_count:5,marks_count:5,watch_selection_rule:"previous_close_bounded_watch_v1",watch_min_marks:5,plan_state:"research_plan",pick_codes:["2330"],previous_picks:["2317"],
  completed_proxy_trials:1,last_proxy_pnl:-200,last_decision_policy:warm,planned_budget_cap:10000,unallocated_budget:90000};
