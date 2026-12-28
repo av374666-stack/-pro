@@ -7,6 +7,8 @@ Overlapping trials are independent 100k research counterfactuals, not a portfoli
 import argparse
 import datetime as dt
 import json
+import time
+import urllib.error
 from collections import Counter
 from decimal import Decimal, ROUND_FLOOR
 from pathlib import Path
@@ -409,6 +411,49 @@ def mobile_summary(state, now, release_sha):
             "real_orders":False,"execution_verified":False,"production_eligible":False,
             "portfolio_performance_verified":False}
 
+def capture_with_retry(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=None,minimum=close.MINIMUM_ROWS):
+    """At most three independent requests only while no fresh usable mark exists.
+    Never combine quotes from different requests or relax freshness/identity gates.
+    A single valid partial observation is recorded immediately.
+    """
+    clock=clock or (lambda:dt.datetime.now(close.TZ))
+    fetch=fetch or mis.fetch_quotes
+    sleep=sleep or time.sleep
+    diagnostics=[]
+    channels=["tse_"+k+".tw" for k in wl["rows"]]
+    for attempt in range(1,4):
+        now=clock()
+        if not session(now):
+            diagnostics.append({"attempt":attempt,"state":"outside_session"})
+            break
+        try:
+            payload=fetch(channels)
+        except (urllib.error.URLError,TimeoutError):
+            diagnostics.append({"attempt":attempt,"state":"transport_unavailable"})
+        except json.JSONDecodeError:
+            diagnostics.append({"attempt":attempt,"state":"invalid_json"})
+        else:
+            now=clock()
+            valid=marks(payload,wl,now) if session(now) else {}
+            last=state["sessions"][-1] if state["sessions"] else None
+            if last and last["day"]==now.astimezone(close.TZ).date().isoformat():
+                previous=close.timestamp(last["frames"][-1]["observed_at"])
+                usable={k:q for k,q in valid.items() if close.timestamp(q["quote_time"])>previous}
+            else:
+                usable=valid
+            entry={"attempt":attempt,"state":"fresh_usable" if usable else "no_fresh_usable",
+                   "requested":len(channels),"source_fresh":payload.get("fresh",len(payload.get("rows",[]))),
+                   "valid_marks":len(valid),"new_marks":len(usable),"min_marks":min_marks(wl),
+                   "source_diagnostics":payload.get("diagnostics",{})}
+            diagnostics.append(entry)
+            if usable:
+                result,changed=advance(state,snapshot,ref,payload,now,minimum)
+                entry["state"]="recorded" if changed else "replay_or_watch_guard"
+                return result,changed,diagnostics
+        if attempt<3:
+            sleep(5)
+    return state,False,diagnostics
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--ledger",type=Path,default=Path("data/listed-intraday.json"))
@@ -437,9 +482,9 @@ def main():
     if not wl or not session(now):
         print("TWSE intraday: no eligible bounded watch list")
         return
-    payload=mis.fetch_quotes(["tse_"+k+".tw" for k in wl["rows"]])
+    state,changed,diagnostics=capture_with_retry(state,snapshot,ref,wl)
     now=dt.datetime.now(close.TZ)
-    state,changed=advance(state,snapshot,ref,payload,now)
+    print("TWSE intraday capture diagnostics:",json.dumps(diagnostics,ensure_ascii=False,sort_keys=True))
     if changed:
         temp=args.ledger.with_suffix(".tmp")
         temp.write_bytes(close.canonical(state)); temp.replace(args.ledger)
