@@ -36,7 +36,9 @@ WINDOW_RULE = "bounded_fresh_trade_window_v1"
 WINDOW_MAX_SECONDS = 40
 WINDOW_MAX_ATTEMPTS = 5
 WINDOW_RETRY_SECONDS = 5
-WINDOW_REQUEST_RESERVE = 15
+WINDOW_REQUEST_RESERVE = 8
+WINDOW_FETCH_TIMEOUT = 6
+WINDOW_FALLBACK_BATCH = 10
 
 def session(now):
     if now.tzinfo is None:
@@ -514,7 +516,7 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
     Stop at the unchanged coverage threshold or hard request/time limits.
     """
     clock=clock or (lambda:dt.datetime.now(close.TZ))
-    fetch=fetch or mis.fetch_quotes
+    fetch=fetch or (lambda channels:mis.fetch_quotes(channels,timeout=WINDOW_FETCH_TIMEOUT))
     sleep=sleep or time.sleep
     start=clock()
     diagnostics=[]
@@ -526,6 +528,7 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
     if previous is not None and start<=previous:
         return state,False,[{"state":"replay_guard"}]
     window={"rule":WINDOW_RULE,"source":mis.SOURCE,"started_at":start.isoformat(),"attempts":[]}
+    requested_counts=Counter()
     for attempt in range(1,WINDOW_MAX_ATTEMPTS+1):
         before=clock()
         if not session(before) or not 0<=(before-start).total_seconds()<=WINDOW_MAX_SECONDS-WINDOW_REQUEST_RESERVE:
@@ -538,7 +541,13 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
         requested=[k for k in wl["rows"] if k not in available or (before-close.timestamp(available[k]["quote_time"])).total_seconds()>MAX_AGE-WINDOW_REQUEST_RESERVE]
         if not requested:
             break
-        entry={"attempt":attempt,"requested":len(requested),"min_marks":min_marks(wl)}
+        # Initial full-scope read, then bounded rotating sub-batches. A failed
+        # or stale response does not starve the other identities, and no
+        # separate source or relaxed freshness is introduced.
+        if attempt>1:
+            requested=sorted(requested,key=lambda k:(requested_counts[k],k))[:WINDOW_FALLBACK_BATCH]
+        requested_counts.update(requested)
+        entry={"attempt":attempt,"requested":len(requested),"min_marks":min_marks(wl),"batch_mode":"full" if attempt==1 else "rotating_subset"}
         try:
             payload=fetch(["tse_"+k+".tw" for k in requested])
         except (urllib.error.URLError,TimeoutError):
@@ -564,8 +573,9 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
                 window["attempts"].append({"received_at":receipt.isoformat(),"requested":requested,"marks":valid})
                 entry.update(state="observed",source_fresh=payload.get("fresh",len(payload.get("rows",[]))),valid_marks=len(valid),
                              window_marks=len(window_marks(window,wl,now,previous)),source_diagnostics=payload.get("diagnostics",{}))
-        diagnostics.append(entry)
         now=clock()
+        entry["request_elapsed_seconds"]=round((now-before).total_seconds(),3)
+        diagnostics.append(entry)
         if not session(now) or not 0<=(now-start).total_seconds()<=WINDOW_MAX_SECONDS:
             return state,False,diagnostics+[{"state":"window_expired"}]
         if len(window_marks(window,wl,now,previous))>=min_marks(wl) or attempt==WINDOW_MAX_ATTEMPTS or (now-start).total_seconds()+WINDOW_RETRY_SECONDS>WINDOW_MAX_SECONDS-WINDOW_REQUEST_RESERVE:
