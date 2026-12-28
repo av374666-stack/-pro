@@ -160,6 +160,64 @@ class Intraday(unittest.TestCase):
         self.assertEqual(s["sessions"][0]["frames"][0]["plan"]["state"],"observe_incomplete")
         s["sessions"][0]["watch"]["market_covered"]=1
         with self.assertRaises(ValueError): i.validate(s,self.now)
+    def test_staged_prospective_split_vs_single_costs(self):
+        s=i.empty()
+        for n,price in enumerate((102,103,99,104,105)):
+            at=self.now+dt.timedelta(minutes=n*15)
+            s,ok=self.step(s,at,price)
+            self.assertTrue(ok)
+            stage=i.mobile_summary(s,at,"d"*40)["staged"]
+            if n<4:
+                self.assertEqual(stage["completed"],0)
+                self.assertIsNone(stage["last_trial"])
+                self.assertEqual(stage["pending"]["steps_observed"],n)
+        self.assertEqual(stage["completed"],1)
+        self.assertIsNone(stage["pending"])
+        trial=stage["last_trial"]
+        self.assertEqual(len(trial["picks"]),5)
+        self.assertEqual(len(trial["single_legs"]),5)
+        self.assertEqual(len(trial["split_legs"]),10)
+        for j,code in enumerate(trial["picks"]):
+            one=trial["single_legs"][j]
+            first,second=trial["split_legs"][j*2:j*2+2]
+            self.assertEqual((one["code"],first["code"],second["code"]),(code,code,code))
+            self.assertEqual((one["capital_cap"],first["capital_cap"],second["capital_cap"]),(10000,5000,5000))
+            self.assertLessEqual(first["buy_debit"]+second["buy_debit"],10000)
+            self.assertEqual((first["buy_proxy"],second["buy_proxy"],first["sell_proxy"],second["sell_proxy"]),(103,99,104,105))
+            self.assertEqual(first["net_pnl"],first["sell_credit"]-first["buy_debit"])
+        self.assertEqual(trial["split_net_pnl"],sum(x["net_pnl"] for x in trial["split_legs"]))
+        self.assertEqual(trial["single_net_pnl"],sum(x["net_pnl"] for x in trial["single_legs"]))
+        s["sessions"][0]["frames"][0]["staged"]["batch_budget"]=9999
+        with self.assertRaises(ValueError): i.report(s,at)
+
+    def test_staged_legacy_no_backfill_missing_quote_and_session_expiry(self):
+        s,ok=self.step(i.empty(),self.now,102)
+        self.assertTrue(ok)
+        del s["sessions"][0]["frames"][0]["staged"]
+        old=i.close.canonical(s["sessions"][0]["frames"][0])
+        for n in range(1,6):
+            at=self.now+dt.timedelta(minutes=n*15)
+            q=self.quotes(at,102)
+            if n==3:
+                code=s["sessions"][0]["frames"][1]["plan"]["picks"][0]
+                q["rows"]=[r for r in q["rows"] if r["code"]!=code]
+            s,ok=i.advance(s,self.snap,self.ref,q,at,minimum=30)
+            self.assertTrue(ok)
+        self.assertEqual(i.close.canonical(s["sessions"][0]["frames"][0]),old)
+        result=i.report(s,at)["staged"]
+        self.assertEqual(result["completed"],0)
+        self.assertEqual(result["incomplete"],1)
+        self.assertIsNone(result["last_trial"])
+        at+=dt.timedelta(minutes=15)
+        s,ok=self.step(s,at,102)
+        self.assertTrue(ok)
+        self.assertIsNotNone(i.report(s,at)["staged"]["pending"])
+        expired=i.report(s,at.replace(hour=14))["staged"]
+        self.assertIsNone(expired["pending"])
+        self.assertEqual(expired["incomplete"],2)
+        del s["sessions"][0]["frames"][-1]["staged"]
+        with self.assertRaises(ValueError): i.report(s,at)
+
     def test_session_bounds_and_no_backfill(self):
         for now in [self.now.replace(hour=8),self.now.replace(hour=14),self.now-dt.timedelta(days=2)]:
             self.assertEqual(self.step(i.empty(),now,102),(i.empty(),False))

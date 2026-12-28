@@ -157,7 +157,8 @@ console.log("Independent listed research: release binding, insufficient data, an
 
 // Independently validate the release-bound mobile projection, not a live signal.
 const warm={selected:"momentum",reason:"warmup",paired_count:0,mean_proxy_pnl:{momentum:null,gentle:null}};
-const ie={schema_version:1,scope:"twse_intraday_trade_proxy_research_only",rule:"previous_close_bounded_watch_v1",
+const stagedEmpty={rule:"prospective_five_frame_split_v1",completed:0,incomplete:0,last_trial:null,pending:null};
+const ie={staged:stagedEmpty,schema_version:1,scope:"twse_intraday_trade_proxy_research_only",rule:"previous_close_bounded_watch_v1",
  release_sha:"a".repeat(40),ledger_sha256:"b".repeat(64),generated_at:"2026-12-28T11:00:00+08:00",
  source:"https://mis.twse.com.tw/stock/api/getStockInfo.jsp",observed_sessions:0,observed_frames:0,last_day:null,last_observed_at:null,
  last_frame_count:0,watch_count:0,marks_count:0,watch_selection_rule:null,watch_min_marks:0,watch_market_covered:null,watch_market_universe:null,watch_eligible_count:null,plan_state:"waiting_first_observation",pick_codes:[],previous_picks:null,
@@ -169,6 +170,15 @@ const iRecord={...ie,observed_sessions:1,observed_frames:3,last_day:"2026-12-28"
  last_frame_count:3,watch_count:5,marks_count:5,watch_selection_rule:"previous_close_bounded_watch_v1",watch_min_marks:5,plan_state:"research_plan",pick_codes:["2330"],previous_picks:["2317"],
  completed_proxy_trials:1,last_proxy_pnl:-200,last_decision_policy:warm,planned_budget_cap:10000,unallocated_budget:90000};
 assert.equal(checked(iRecord),iRecord);
+const times=["09:30","09:45","10:00","10:15","10:30"].map(x=>"2026-12-28T"+x+":00+08:00");
+const leg=(cap,b,s,debit,credit)=>({code:"2330",capital_cap:cap,buy_time:times[b],sell_time:times[s],buy_proxy:100,sell_proxy:101,shares:cap===10000?90:45,buy_debit:debit,sell_credit:credit,net_pnl:credit-debit});
+const trial={signal_at:times[0],closed_at:times[4],observed_at:times,picks:["2330"],single_legs:[leg(10000,1,4,9100,9200)],split_legs:[leg(5000,1,3,4550,4600),leg(5000,2,4,4550,4610)],single_net_pnl:100,split_net_pnl:110};
+const stagedRecord={...iRecord,observed_frames:5,last_frame_count:5,staged:{...stagedEmpty,completed:1,last_trial:trial}};
+assert.equal(checked(stagedRecord),stagedRecord);
+const pendingRecord={...iRecord,staged:{...stagedEmpty,pending:{signal_at:times[0],picks:["2330"],steps_observed:2}}};
+assert.equal(checked(pendingRecord),pendingRecord);
+for(const bad of [{...stagedRecord,staged:{...stagedRecord.staged,last_trial:{...trial,split_net_pnl:999}}},{...stagedRecord,staged:{...stagedRecord.staged,last_trial:{...trial,split_legs:[leg(5000,0,3,4550,4600),trial.split_legs[1]]}}},{...iRecord,staged:{...stagedEmpty,completed:1,last_trial:trial}},{...pendingRecord,staged:{...pendingRecord.staged,pending:{...pendingRecord.staged.pending,steps_observed:4}}}])assert.equal(checked(bad),null);
+
 const diverse={...iRecord,watch_selection_rule:"prior_close_diverse_watch_v2",watch_count:20,watch_min_marks:16,marks_count:16,
  watch_market_covered:800,watch_market_universe:1000,watch_eligible_count:700};
 assert.equal(checked(diverse),diverse);
