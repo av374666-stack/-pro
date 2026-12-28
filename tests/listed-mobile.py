@@ -140,6 +140,18 @@ def scenario(browser, case):
     page=context.new_page()
     page.goto(ORIGIN+"/",wait_until="domcontentloaded")
     page.get_by_text("一鍵智慧投資",exact=True).first.click(timeout=15000)
+    if case=="intraday-health-failed":
+        brief=page.locator(".daily-hero .daily-intraday-brief")
+        expect(brief).to_contain_text("0／20 檔")
+        expect(brief).to_contain_text("觀望")
+        # Verify the actual first screen immediately on opening, before any
+        # automated scrolling, inputs, selections or opening detail panels.
+        page.wait_for_function("""() => {
+            const r=document.querySelector('.daily-hero .daily-intraday-brief')?.getBoundingClientRect();
+            const nav=document.querySelector('#nav')?.getBoundingClientRect();
+            return r && r.top>=0 && r.bottom<=Math.min(innerHeight,nav?.top??innerHeight);
+        }""",timeout=5000)
+        print("PASS initial 393x873 capture check without scrolling",brief.bounding_box())
     if case in ("missing-financial-projection","invalid-financial-projection"):
         expect(page.locator(".daily-hero h3").first).to_have_text("資料不足・觀望",timeout=15000)
         assert page.evaluate("['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1'].every(k=>localStorage.getItem(k)==='[]')")
@@ -393,9 +405,6 @@ def scenario(browser, case):
         if case=="intraday-health-failed":
             expect(brief).to_contain_text("0／20 檔")
             expect(brief).to_contain_text("觀望")
-            page.evaluate("window.scrollTo(0,0)")
-            bounds=brief.bounding_box()
-            assert bounds and bounds["y"]>=0 and bounds["y"]+bounds["height"]<=873, "acquisition evidence not in initial viewport"
         elif case=="intraday-health-invalid":
             expect(brief).to_contain_text("尚未核驗")
         page.locator(".daily-shadow-fold summary").click()
