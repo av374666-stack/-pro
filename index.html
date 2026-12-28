@@ -607,6 +607,20 @@ function dailyIntradayEvidence(d,release,now){
  const last=d.last_decision_policy;
  if(last!==null){if(!n(last?.paired_count)||!checkPolicy(last,last.paired_count)||last.paired_count>Math.min(10,d.completed_matched_pairs)||last.paired_count<Math.min(10,Math.max(0,d.completed_matched_pairs-1)))return null;}
  else if(d.completed_matched_pairs!==0)return null;
+ const check=d.latest_capture_check;
+ if(check!=null){
+  const keys=['rule','source','checked_at','watch_rule','watch_count','minimum','outcome','fresh_count','frame_at','attempt_count','transport_failures','stale_rows','missing_trade_rows'];
+  if(typeof check!=='object'||Array.isArray(check)||Object.keys(check).length!==keys.length||!keys.every(k=>Object.hasOwn(check,k))||check.rule!=='prospective_capture_health_v1'||check.source!==d.source||!stamp(check.checked_at)||Date.parse(check.checked_at)>Math.min(now+60000,Date.parse(d.generated_at))||!['recorded','no_fresh_window_marks','window_expired','replay_or_watch_guard'].includes(check.outcome))return null;
+  const checkDay=localDay(check.checked_at),weekday=new Date(checkDay+'T00:00:00Z').getUTCDay(),tod=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(check.checked_at));
+  if(weekday===0||weekday===6||tod<'09:00:00'||tod>'13:30:00'||(d.observed_sessions&&(!stamp(d.last_observed_at)||Date.parse(check.checked_at)<Date.parse(d.last_observed_at))))return null;
+  const count=check.watch_count,min=check.minimum,tries=check.attempt_count;
+  if(![count,min,tries,check.transport_failures,check.stale_rows,check.missing_trade_rows].every(n)||count<1||count>20||tries<1||tries>5||check.transport_failures>tries||check.stale_rows+check.missing_trade_rows>tries*20)return null;
+  if(check.watch_rule==='prior_close_diverse_watch_v2'?min!==Math.ceil(count*.8):(check.watch_rule!=='previous_close_bounded_watch_v1'||count>10||min!==count))return null;
+  if(d.observed_sessions&&checkDay===d.last_day&&(count!==d.watch_count||min!==d.watch_min_marks||check.watch_rule!==d.watch_selection_rule))return null;
+  if(check.outcome==='recorded'){
+   if(!d.observed_sessions||check.frame_at!==d.last_observed_at||checkDay!==d.last_day||Date.parse(check.checked_at)-Date.parse(check.frame_at)>60000||!n(check.fresh_count)||check.fresh_count!==d.marks_count||check.fresh_count<1||check.fresh_count>count)return null;
+  }else if(check.frame_at!==null||(check.outcome==='no_fresh_window_marks'?check.fresh_count!==0:check.fresh_count!==null))return null;
+ }
  if(!d.observed_sessions){if(d.last_day!==null||d.last_observed_at!==null||d.observed_frames||d.last_frame_count||d.watch_count||d.marks_count||d.pick_codes.length||d.previous_picks!==null||d.plan_state!=='waiting_first_observation'||last!==null)return null;return d;}
  if(!day(d.last_day)||!stamp(d.last_observed_at)||localDay(d.last_observed_at)!==d.last_day||Date.parse(d.last_observed_at)>Math.min(now+60000,Date.parse(d.generated_at))||!d.last_frame_count||!d.watch_count||!d.marks_count||(d.last_frame_count>1?!codes(d.previous_picks):d.previous_picks!==null))return null;
  if(d.plan_state==='research_plan'){if(!d.pick_codes.length||d.marks_count<d.watch_min_marks)return null;}
@@ -616,6 +630,20 @@ function dailyIntradayEvidence(d,release,now){
  else return null;
  if(last?.selected==='observe'&&!['observe_incomplete','observe_policy_paused'].includes(d.plan_state))return null;
  return d;
+}
+function dailyIntradayBrief(d){
+ const fmt=x=>new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(x));
+ const plan={research_plan:'已記錄虛擬研究計畫',observe_risk_or_no_candidate:'無合格候選・觀望',observe_policy_paused:'策略暫停・只觀察'};
+ const c=d.latest_capture_check;
+ if(c){
+  const coverage=c.fresh_count===null?'覆蓋未核驗':c.fresh_count+'／'+c.watch_count+' 檔';
+  const result=c.fresh_count===null?'觀望':c.outcome==='recorded'&&c.fresh_count>=c.minimum?(plan[d.plan_state]||'觀望'):'未達 '+c.minimum+' 檔安全門檻・觀望';
+  return '盤中最近擷取 '+fmt(c.checked_at)+'｜'+coverage+'｜'+result+'（非即時）';
+ }
+ if(!d.observed_sessions)return '盤中｜等待首筆有效盤中觀察';
+ const coverage=d.marks_count+'／'+d.watch_count+' 檔';
+ const result=d.plan_state==='observe_incomplete'?'未達 '+d.watch_min_marks+' 檔安全門檻・觀望':(plan[d.plan_state]||'觀望');
+ return '盤中最近觀察 '+fmt(d.last_observed_at)+'｜'+coverage+'｜'+result+'（歷史紀錄，非即時）';
 }
 function dailyResearchEvidence(d,release,today){
  const day=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(Date.parse(x)).toISOString().slice(0,10)===x;
@@ -786,7 +814,7 @@ function dailyPositionMark(code,p,rows,today){const matches=rows.filter(x=>Strin
 function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
  finishDrag(false);homeEpoch++;const p=$('panel');p.classList.remove('home');p.replaceChildren();const root=document.createElement('section');root.className='daily-ai';p.append(root);
  const add=(tag,t,parent=root)=>{const e=document.createElement(tag);e.textContent=t;parent.append(e);return e};
- add('h2',mode==='navigation'?'智慧投資導航':'一鍵智慧投資');const hero=add('div','');hero.className='daily-hero';add('small','今日投資決策',hero);const decision=add('h3','讀取投資決策…',hero);decision.setAttribute('aria-live','polite');const status=add('p','',hero);const tiles=add('div','');tiles.className='daily-tiles';const counters=[true,false].map(short=>{const tile=add('div','',tiles);add('strong',short?'短期精選':'長期精選',tile);const number=add('b','—',tile);add('small',short?'7–30日':'6–12個月',tile);return number});const out=add('div','');const detail=add('details','');detail.className='daily-fold';add('summary','投資分析',detail);detail.classList.add('daily-compact');const marketLine=add('p','市場廣度讀取中',detail);marketLine.className='daily-note';const shadowStatus=add('p','虛擬實戰｜讀取中',detail);const advanced=add('details','',detail);advanced.className='daily-advanced';add('summary','進階資料與設定',advanced);const shadow=add('section','',advanced);add('h4','上市股票自主虛擬駕駛',shadow);const autoPanel=add('section','',shadow);autoPanel.className='daily-autopilot-panel';autoPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left';add('p','核對自主實戰紀錄…',autoPanel);add('h4','盤中自主調整｜虛擬研究',shadow);const intradayPanel=add('section','',shadow);intradayPanel.className='daily-intraday-panel';intradayPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left;font-size:1rem';add('p','核對盤中紀錄…',intradayPanel);const intradayBrief=add('p','盤中｜核對中',shadow);intradayBrief.className='daily-intraday-brief';intradayBrief.setAttribute('aria-live','polite');add('h4','上市股票模型驗證',shadow);const researchPanel=add('section','',shadow);researchPanel.className='daily-research-panel';researchPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left';add('p','讀取獨立期限研究證據…',researchPanel);add('h4','歷史原始價差觀測',shadow);
+ add('h2',mode==='navigation'?'智慧投資導航':'一鍵智慧投資');const hero=add('div','');hero.className='daily-hero';add('small','今日投資決策',hero);const decision=add('h3','讀取投資決策…',hero);decision.setAttribute('aria-live','polite');const status=add('p','',hero);const tiles=add('div','');tiles.className='daily-tiles';const counters=[true,false].map(short=>{const tile=add('div','',tiles);add('strong',short?'短期精選':'長期精選',tile);const number=add('b','—',tile);add('small',short?'7–30日':'6–12個月',tile);return number});const out=add('div','');const detail=add('details','');detail.className='daily-fold';add('summary','投資分析',detail);detail.classList.add('daily-compact');const marketLine=add('p','市場廣度讀取中',detail);marketLine.className='daily-note';const shadowStatus=add('p','虛擬實戰｜讀取中',detail);const advanced=add('details','',detail);advanced.className='daily-advanced';add('summary','進階資料與設定',advanced);const shadow=add('section','',advanced);add('h4','上市股票自主虛擬駕駛',shadow);const autoPanel=add('section','',shadow);autoPanel.className='daily-autopilot-panel';autoPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left';add('p','核對自主實戰紀錄…',autoPanel);add('h4','盤中自主調整｜虛擬研究',shadow);const intradayPanel=add('section','',shadow);intradayPanel.className='daily-intraday-panel';intradayPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left;font-size:1rem';add('p','核對盤中紀錄…',intradayPanel);const intradayBrief=add('p','盤中｜核對中',hero);intradayBrief.className='daily-intraday-brief';intradayBrief.setAttribute('aria-live','polite');add('h4','上市股票模型驗證',shadow);const researchPanel=add('section','',shadow);researchPanel.className='daily-research-panel';researchPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left';add('p','讀取獨立期限研究證據…',researchPanel);add('h4','歷史原始價差觀測',shadow);
  fetch('./data/listed-autopilot-status.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(raw=>{
   if(!root.isConnected)return;
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -807,7 +835,14 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
   if(!d)throw Error('invalid');
   intradayPanel.replaceChildren();intradayPanel.dataset.status='verified-intraday-only';
   const state={waiting_first_observation:'等待首筆有效盤中觀察',research_plan:'已記錄虛擬研究計畫',observe_incomplete:'資料不足・觀望',observe_risk_or_no_candidate:'風險或無合格候選・觀望',observe_policy_paused:'策略暫停・只觀察'}[d.plan_state];
-  intradayBrief.textContent='盤中｜'+(!d.observed_sessions?state:'最近紀錄 '+d.last_day+'｜'+state);
+  intradayBrief.textContent=dailyIntradayBrief(d);
+  const check=d.latest_capture_check;
+  if(check){
+   add('strong','最近實際擷取檢查',intradayPanel);
+   add('p',dailyIntradayBrief(d),intradayPanel);
+   add('p','請求 '+check.attempt_count+' 次｜傳輸失敗 '+check.transport_failures+' 次｜過期 '+check.stale_rows+' 筆｜缺成交價 '+check.missing_trade_rows+' 筆（跨請求合計，可包含同一股票）',intradayPanel);
+   if(check.outcome!=='recorded')add('p','本次未新增有效觀察，保留先前歷史；不得視為當前買賣訊號。',intradayPanel);
+  }else add('p','尚無已發布的擷取檢查；下方只顯示已核驗歷史觀察。',intradayPanel).className='daily-note';
   add('strong',state,intradayPanel);
   add('p','盤中樣本 '+d.observed_sessions+' 日／'+d.observed_frames+' 筆｜完成獨立代理試驗 '+d.completed_proxy_trials+' 組',intradayPanel);
   const policyNames={momentum:'較強動能',gentle:'溫和動能',observe:'暫停虛擬投入'};
@@ -1171,6 +1206,6 @@ button.onclick=run;window.addEventListener('load',run,{once:true});if(document.r
 .daily-ai .daily-empty-result {display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere!important;font-size:1em!important;line-height:1.5!important}
 </style>
 <style>.daily-ai .daily-budget-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0;text-align:left}.daily-ai .daily-budget-summary>div{min-width:0;padding:8px;border-bottom:1px solid #514633}.daily-ai .daily-budget-summary strong{display:block;color:#e5c47b;font-size:1.1em;overflow-wrap:anywhere}.daily-ai .daily-budget-summary small{display:block}.daily-ai .daily-hero>.daily-fold{text-align:left;margin:8px 0;padding:8px}.daily-ai .daily-hero>.daily-fold summary{font-size:1em;font-weight:700}</style>
-<style>.daily-ai .daily-hold-table{width:100%;table-layout:fixed;white-space:normal;font-variant-numeric:tabular-nums}.daily-ai .daily-hold-table th,.daily-ai .daily-hold-table td{padding:8px 3px;overflow-wrap:anywhere}.daily-ai .daily-hold-table th:first-child,.daily-ai .daily-hold-table td:first-child{position:static;background:transparent;width:23%}.daily-ai .daily-shadow-fold:not([open])>.daily-shadow-status{display:block!important}.daily-ai .daily-intraday-brief{font-weight:700;overflow-wrap:anywhere}.daily-ai .daily-hero>.daily-fold{margin:6px 0;padding:6px 8px}.daily-ai .daily-hero p:empty{display:none}.daily-ai .daily-budget-summary{margin:4px 0;gap:6px}.daily-ai .daily-hero>.daily-compact{margin-top:4px!important}</style>
+<style>.daily-ai .daily-hold-table{width:100%;table-layout:fixed;white-space:normal;font-variant-numeric:tabular-nums}.daily-ai .daily-hold-table th,.daily-ai .daily-hold-table td{padding:8px 3px;overflow-wrap:anywhere}.daily-ai .daily-hold-table th:first-child,.daily-ai .daily-hold-table td:first-child{position:static;background:transparent;width:23%}.daily-ai .daily-shadow-fold:not([open])>.daily-shadow-status{display:block!important}.daily-ai .daily-intraday-brief{font-weight:700;overflow-wrap:anywhere;font-size:1.06rem;line-height:1.5;padding:8px 10px;border:1px solid #76613f;border-radius:8px;background:#1b1511;color:#f0d49a;margin:8px 0;text-align:left}.daily-ai .daily-hero>.daily-fold{margin:6px 0;padding:6px 8px}.daily-ai .daily-hero p:empty{display:none}.daily-ai .daily-budget-summary{margin:4px 0;gap:6px}.daily-ai .daily-hero>.daily-compact{margin-top:4px!important}</style>
 
 <style>.daily-ai .daily-choice{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:44px;cursor:pointer;color:#e5c47b}.daily-ai .daily-choice input[type=checkbox]{width:30px;height:30px;margin:0;accent-color:#e5c47b;flex-shrink:0}.daily-ai .daily-choice span{white-space:normal;overflow-wrap:anywhere}.daily-ai .daily-selection-note{color:#e5c47b;font-size:1em!important;line-height:1.5;text-align:left}</style>

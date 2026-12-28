@@ -212,6 +212,50 @@ class Intraday(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(newer["sessions"][0]["watch"],state["sessions"][0]["watch"])
         self.assertEqual(newer["sessions"][0]["frames"][0],state["sessions"][0]["frames"][0])
+    def test_failed_capture_check_is_not_observation_or_trade(self):
+        diag=[{"attempt":1,"requested":20,"state":"observed","source_diagnostics":{"reasons":{"stale_trade":18,"missing_trade_price":2}}},
+              {"attempt":2,"requested":10,"state":"transport_unavailable"},
+              {"state":"no_fresh_window_marks","window_marks":0}]
+        base=i.empty()
+        state,changed=i.record_capture_check(base,self.wl,diag,False,self.now)
+        self.assertTrue(changed)
+        self.assertEqual(state["sessions"],[])
+        self.assertFalse(state["real_orders"])
+        self.assertEqual(i.report(state,self.now)["completed_proxy_trials"],0)
+        check=i.mobile_summary(state,self.now,"a"*40)["latest_capture_check"]
+        self.assertEqual((check["fresh_count"],check["minimum"],check["attempt_count"],check["transport_failures"],check["stale_rows"],check["missing_trade_rows"]),(0,16,2,1,18,2))
+        self.assertIsNone(check["frame_at"])
+        self.assertEqual(i.record_capture_check(state,self.wl,diag,False,self.now),(state,False))
+        self.assertEqual(i.record_capture_check(state,self.wl,diag,False,self.now.replace(hour=14)),(state,False))
+        self.assertEqual(i.record_capture_check(state,self.wl,[{"state":"outside_session"}],False,self.now+dt.timedelta(minutes=1)),(state,False))
+        # A subsequent successful real observation remains an observation,
+        # never a retroactive artificial completion of the failed acquisition.
+        later=self.now+dt.timedelta(minutes=15)
+        updated,ok=self.step(state,later,102)
+        self.assertTrue(ok);self.assertEqual(len(updated["sessions"][0]["frames"]),1)
+        self.assertIsNone(i.mobile_summary(updated,later,"a"*40)["latest_capture_check"])
+    def test_recorded_check_bound_to_exact_frame_and_bad_health_rejected(self):
+        import copy
+        state,ok=self.step(i.empty(),self.now,102)
+        self.assertTrue(ok)
+        diag=[{"attempt":1,"requested":20,"state":"observed","source_diagnostics":{"reasons":{"fresh":20}}},
+              {"state":"recorded","window_marks":20}]
+        checked=self.now+dt.timedelta(seconds=1)
+        state,ok=i.record_capture_check(state,self.wl,diag,True,checked)
+        self.assertTrue(ok)
+        self.assertEqual(i.mobile_summary(state,checked,"a"*40)["latest_capture_check"]["frame_at"],self.now.isoformat())
+        self.assertEqual(i.report(state,checked)["observed_sessions"],1)
+        for change in ({"fresh_count":19},{"frame_at":checked.isoformat()},{"minimum":15},{"checked_at":(checked+dt.timedelta(minutes=2)).isoformat()},
+                       {"source":"https://example.com"},{"stale_rows":1000},{"outcome":"no_fresh_window_marks"},{"untrusted":"secret"}):
+            bad=copy.deepcopy(state);bad["capture_checks"][-1].update(change)
+            with self.assertRaises(ValueError): i.validate(bad,checked)
+        # A later expiry carries no reliable fresh count and is not a fill.
+        later=self.now+dt.timedelta(minutes=15)
+        end=[{"attempt":1,"requested":20,"state":"observed"},{"state":"window_expired"}]
+        checked_state,ok=i.record_capture_check(state,self.wl,end,False,later)
+        self.assertTrue(ok)
+        self.assertEqual(checked_state["sessions"],state["sessions"])
+        self.assertIsNone(i.mobile_summary(checked_state,later,"a"*40)["latest_capture_check"]["fresh_count"])
     def test_staged_prospective_split_vs_single_costs(self):
         s=i.empty()
         for n,price in enumerate((102,103,99,104,105)):

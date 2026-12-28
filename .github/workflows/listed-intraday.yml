@@ -54,7 +54,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add data/listed-intraday.json
           git diff --cached --quiet && exit 0
-          git commit -m "Record prospective TWSE intraday shadow observation"
+          git commit -m "Record prospective TWSE intraday observation or acquisition check"
           for attempt in 1 2 3; do
             if ! git pull --rebase origin main; then git rebase --abort || true; exit 1; fi
             if git push origin HEAD:main; then exit 0; fi

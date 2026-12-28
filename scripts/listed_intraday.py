@@ -43,6 +43,9 @@ WINDOW_RETRY_SECONDS = 5
 WINDOW_REQUEST_RESERVE = 8
 WINDOW_FETCH_TIMEOUT = 6
 WINDOW_FALLBACK_BATCH = 10
+CHECK_RULE = "prospective_capture_health_v1"
+MAX_CHECKS = 64
+CHECK_OUTCOMES = ("recorded","no_fresh_window_marks","window_expired","replay_or_watch_guard")
 
 def session(now):
     if now.tzinfo is None:
@@ -383,6 +386,74 @@ def staged_history(sessions,now):
 def empty():
     return {"scope":SCOPE,"rule":RULE,"schema_version":1,"real_orders":False,"production_eligible":False,"sessions":[]}
 
+def validate_capture_checks(state,now):
+    """Separate bounded acquisition evidence from trade observations.
+    A failed check never creates a frame, signal, fill or learning sample.
+    """
+    checks=state.get("capture_checks",[])
+    if not isinstance(checks,list) or len(checks)>MAX_CHECKS:
+        raise ValueError("Invalid capture check history")
+    sessions={d["day"]:d for d in state["sessions"]}
+    prior=None; recorded=set()
+    keys={"rule","source","checked_at","watch_rule","watch_count","minimum","outcome",
+          "fresh_count","frame_at","attempt_count","transport_failures","stale_rows","missing_trade_rows"}
+    for check in checks:
+        if not isinstance(check,dict) or set(check)!=keys or check["rule"]!=CHECK_RULE or check["source"]!=mis.SOURCE or check["outcome"] not in CHECK_OUTCOMES:
+            raise ValueError("Invalid capture check")
+        stamp=close.timestamp(check["checked_at"])
+        if not session(stamp) or stamp>now or (prior is not None and stamp<=prior):
+            raise ValueError("Invalid capture check time")
+        day=stamp.astimezone(close.TZ).date().isoformat()
+        n=check["watch_count"]; m=check["minimum"]; rule=check["watch_rule"]
+        numbers=(n,m,check["attempt_count"],check["transport_failures"],check["stale_rows"],check["missing_trade_rows"])
+        if not all(type(v) is int for v in numbers) or not 1<=n<=MAX_WATCH or rule not in (RULE,WATCH_RULE_V2):
+            raise ValueError("Invalid capture coverage")
+        if (rule==RULE and not (n<=LEGACY_MAX_WATCH and m==n)) or (rule==WATCH_RULE_V2 and m!=(n*4+4)//5):
+            raise ValueError("Invalid check gate")
+        attempts=check["attempt_count"]
+        if not 1<=attempts<=WINDOW_MAX_ATTEMPTS or not 0<=check["transport_failures"]<=attempts or not 0<=check["stale_rows"]+check["missing_trade_rows"]<=attempts*MAX_WATCH or min(check["stale_rows"],check["missing_trade_rows"])<0:
+            raise ValueError("Invalid acquisition diagnostic counts")
+        d=sessions.get(day)
+        if d and (len(d["watch"]["rows"])!=n or min_marks(d["watch"])!=m or d["watch"].get("selection_rule",RULE)!=rule):
+            raise ValueError("Check watch does not match frozen session")
+        frame=check["frame_at"]; fresh=check["fresh_count"]
+        if check["outcome"]=="recorded":
+            hit=next((f for f in d["frames"] if f["observed_at"]==frame),None) if d else None
+            if not hit or frame in recorded or type(fresh) is not int or fresh!=len(hit["marks"]) or not 1<=fresh<=n or not 0<=(stamp-close.timestamp(frame)).total_seconds()<=60:
+                raise ValueError("Recorded check must match one actual frame")
+            recorded.add(frame)
+        elif frame is not None or (check["outcome"]=="no_fresh_window_marks" and (type(fresh) is not int or fresh!=0)) or (check["outcome"]!="no_fresh_window_marks" and fresh is not None):
+            raise ValueError("Failed check cannot masquerade as actual observation")
+        prior=stamp
+    return checks
+
+def record_capture_check(state,wl,diagnostics,changed,now):
+    """Record only the current actual bounded window, never replay old logs."""
+    if not session(now) or not diagnostics:
+        return state,False
+    attempts=[d for d in diagnostics if type(d.get("attempt")) is int and "requested" in d]
+    final=diagnostics[-1].get("state")
+    if not attempts or final not in CHECK_OUTCOMES or (final=="recorded")!=changed:
+        return state,False
+    previous=state.get("capture_checks",[])
+    if previous and now<=close.timestamp(previous[-1]["checked_at"]):
+        return state,False
+    def count(reason):
+        values=[d.get("source_diagnostics",{}).get("reasons",{}).get(reason,0) for d in attempts]
+        if any(type(v) is not int or not 0<=v<=MAX_WATCH for v in values):
+            raise ValueError("Invalid raw reason total")
+        return sum(values)
+    f=state["sessions"][-1]["frames"][-1] if changed else None
+    check={"rule":CHECK_RULE,"source":mis.SOURCE,"checked_at":now.isoformat(),
+           "watch_rule":wl.get("selection_rule",RULE),"watch_count":len(wl["rows"]),"minimum":min_marks(wl),
+           "outcome":final,"fresh_count":len(f["marks"]) if f else 0 if final=="no_fresh_window_marks" else None,
+           "frame_at":f["observed_at"] if f else None,"attempt_count":len(attempts),
+           "transport_failures":sum(d.get("state")=="transport_unavailable" for d in attempts),
+           "stale_rows":count("stale_trade"),"missing_trade_rows":count("missing_trade_price")}
+    result=dict(state,capture_checks=(previous+[check])[-MAX_CHECKS:])
+    validate(result,now)
+    return result,True
+
 def validate(state,now):
     if (not isinstance(state,dict) or any(state.get(k)!=v for k,v in empty().items() if k!="sessions")
         or state.get("real_orders") is not False or state.get("production_eligible") is not False or not isinstance(state.get("sessions"),list)):
@@ -473,6 +544,7 @@ def validate(state,now):
                     prior_pairs.append(result)
             previous=t
         prior_day=date
+    validate_capture_checks(state,now)
     return state
 
 def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS,*,window=None,liquidity_archive=None):
@@ -539,6 +611,8 @@ def mobile_summary(state, now, release_sha):
     frames=latest["frames"] if latest else []
     last=frames[-1] if frames else None
     picks=last["plan"]["picks"] if last else []
+    checks=state.get("capture_checks",[])
+    last_check=checks[-1] if checks and (not last or close.timestamp(checks[-1]["checked_at"])>=close.timestamp(last["observed_at"])) else None
     return {"schema_version":1,"scope":SCOPE,"rule":RULE,"release_sha":release_sha,
             "generated_at":now.astimezone(close.TZ).isoformat(),"source":mis.SOURCE,"ledger_sha256":close.digest(state),
             "observed_sessions":base["observed_sessions"],"observed_frames":sum(len(d["frames"]) for d in days),
@@ -552,6 +626,7 @@ def mobile_summary(state, now, release_sha):
             "watch_eligible_count":latest["watch"].get("eligible_count") if latest else None,
             "watch_liquidity":({k:latest["watch"]["liquidity"][k] for k in ("rule","report_day","matched_count")}
                                if latest and "liquidity" in latest["watch"] else None),
+            "latest_capture_check":last_check,
             "plan_state":last["plan"]["state"] if last else "waiting_first_observation",
             "pick_codes":picks,"previous_picks":frames[-2]["plan"]["picks"] if len(frames)>1 else None,
             "completed_proxy_trials":base["completed_proxy_trials"],"last_proxy_pnl":base["last_proxy_pnl"],
@@ -729,10 +804,12 @@ def main():
     state,changed,diagnostics=capture_bounded_window(state,snapshot,ref,wl,liquidity_archive=liquidity_archive)
     now=dt.datetime.now(close.TZ)
     print("TWSE intraday capture diagnostics:",json.dumps(diagnostics,ensure_ascii=False,sort_keys=True))
-    if changed:
+    state,check_changed=record_capture_check(state,wl,diagnostics,changed,now)
+    if changed or check_changed:
         temp=args.ledger.with_suffix(".tmp")
         temp.write_bytes(close.canonical(state)); temp.replace(args.ledger)
     print("TWSE intraday capture:",changed,json.dumps(report(state,now),ensure_ascii=False))
+    print("TWSE acquisition check recorded:",check_changed)
     # Optional independent source capability test, isolated from every ledger,
     # suggested action and simulated fill. No cross-source coverage arithmetic.
     # A completed sufficient MIS window needs no additional provider requests.
