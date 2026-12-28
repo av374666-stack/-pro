@@ -218,6 +218,46 @@ class Intraday(unittest.TestCase):
         del s["sessions"][0]["frames"][-1]["staged"]
         with self.assertRaises(ValueError): i.report(s,at)
 
+    def test_quote_diagnostics_same_day_stale_missing_duplicate(self):
+        now=self.now
+        def row(code,offset=1,price="102"):
+            return dict(ex="tse",c=code,z=price,tlong=str(int((now-dt.timedelta(seconds=offset)).timestamp()*1000)))
+        channels=["tse_"+str(n)+".tw" for n in range(1000,1008)]
+        r=mis.decode_quotes({"msgArray":[row("1000"),row("1001",61),row("1002",86401),row("1003",1,"-"),row("1004",-1),
+                                    row("1005"),row("1005"),row("9999"),{"c":"1006"},None]},channels,now)
+        self.assertEqual([x["code"] for x in r["rows"]],["1000"])
+        self.assertEqual(r["diagnostics"]["requested_identities_missing"],2)
+        self.assertEqual(r["diagnostics"]["reasons"],dict(different_trade_date=1,duplicate_identity=2,fresh=1,future_trade=1,
+            malformed_identity=2,missing_trade_price=1,stale_trade=1,unrequested_identity=1))
+        self.assertEqual(mis.decode_quotes({},channels,now)["diagnostics"]["reasons"],{"missing_response_rows":1})
+
+    def test_retry_zero_then_fresh_never_blends_requests(self):
+        empty={"as_of":self.now.isoformat(),"rows":[],"fresh":0,"diagnostics":{"returned_rows":0}}
+        partial=self.quotes(self.now,102)
+        partial["rows"]=partial["rows"][:8]
+        full=self.quotes(self.now,102)
+        fetch=MagicMock(side_effect=[empty,partial,full]); sleep=MagicMock()
+        state,ok,diag=i.capture_with_retry(i.empty(),self.snap,self.ref,self.wl,clock=lambda:self.now,fetch=fetch,sleep=sleep,minimum=30)
+        self.assertTrue(ok)
+        self.assertEqual(fetch.call_count,2)
+        sleep.assert_called_once_with(5)
+        self.assertEqual([x["state"] for x in diag],["no_fresh_usable","recorded"])
+        self.assertEqual(len(state["sessions"][0]["frames"][0]["marks"]),8)
+        self.assertEqual(state["sessions"][0]["frames"][0]["plan"]["state"],"observe_incomplete")
+        fetch=MagicMock(return_value=empty);sleep=MagicMock()
+        state,ok,diag=i.capture_with_retry(i.empty(),self.snap,self.ref,self.wl,clock=lambda:self.now,fetch=fetch,sleep=sleep,minimum=30)
+        self.assertFalse(ok);self.assertEqual(state,i.empty());self.assertEqual(fetch.call_count,3);self.assertEqual(sleep.call_count,2)
+        self.assertEqual([x["new_marks"] for x in diag],[0,0,0])
+
+    def test_retry_transient_transport_and_security_rejection(self):
+        import urllib.error
+        fetch=MagicMock(side_effect=[urllib.error.URLError("test"),self.quotes(self.now,102)])
+        s,ok,diag=i.capture_with_retry(i.empty(),self.snap,self.ref,self.wl,clock=lambda:self.now,fetch=fetch,sleep=MagicMock(),minimum=30)
+        self.assertTrue(ok)
+        self.assertEqual(diag[0]["state"],"transport_unavailable")
+        with self.assertRaises(ValueError):
+            i.capture_with_retry(i.empty(),self.snap,self.ref,self.wl,clock=lambda:self.now,fetch=MagicMock(side_effect=ValueError("Unexpected quote destination")),sleep=MagicMock(),minimum=30)
+
     def test_session_bounds_and_no_backfill(self):
         for now in [self.now.replace(hour=8),self.now.replace(hour=14),self.now-dt.timedelta(days=2)]:
             self.assertEqual(self.step(i.empty(),now,102),(i.empty(),False))
