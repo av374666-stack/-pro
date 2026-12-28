@@ -33,13 +33,58 @@ def fetch(url):
     for attempt in range(3):
         try:
             req=urllib.request.Request(url,headers={"User-Agent":"ZhifuPro/2.0","Accept":"application/json"})
-            with urllib.request.urlopen(req,timeout=60) as response: return json.load(response)
+            dated=url.startswith("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?")
+            with urllib.request.urlopen(req,timeout=15 if dated else 60) as response:
+                if dated:
+                    if response.geturl()!=url: raise ValueError("Unexpected TWSE report destination")
+                    body=response.read(4_000_001)
+                    if len(body)>4_000_000: raise ValueError("TWSE report too large")
+                    return json.loads(body)
+                return json.load(response)
         except Exception:
             if attempt==2: raise
             time.sleep(5*(attempt+1))
+def twse_report_url(day):
+    return "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date="+day.strftime("%Y%m%d")+"&type=ALLBUT0999&response=json"
+
+def twse_report_rows(payload, day):
+    """Exact completed-date official report, never infer price from a change."""
+    if not isinstance(payload,dict): raise ValueError("Unexpected TWSE report")
+    if payload.get("stat")!="OK":
+        if payload.get("date") in (None,"",day.strftime("%Y%m%d")) and any(x in str(payload.get("stat","")) for x in ("沒有","查無")): return []
+        raise ValueError("Unverified TWSE report status")
+    if payload.get("date")!=day.strftime("%Y%m%d") or not isinstance(payload.get("tables"),list):
+        raise ValueError("Wrong TWSE report date")
+    required=("證券代號","證券名稱","收盤價","成交筆數")
+    tables=[t for t in payload["tables"] if isinstance(t,dict) and isinstance(t.get("fields"),list)
+            and all(t["fields"].count(k)==1 for k in required)]
+    if len(tables)!=1: raise ValueError("Ambiguous TWSE close table")
+    table=tables[0]
+    title=r"^"+str(day.year-1911)+r"年0?"+str(day.month)+r"月0?"+str(day.day)+r"日\s+每日收盤行情"
+    if not isinstance(table.get("title"),str) or not re.match(title,table["title"]) or not isinstance(table.get("data"),list):
+        raise ValueError("Wrong TWSE report table date")
+    ci,ni,pi,ti=(table["fields"].index(k) for k in required)
+    seen=set(); rows=[]
+    for row in table["data"]:
+        if not isinstance(row,list) or len(row)<=max(ci,ni,pi,ti):
+            raise ValueError("Malformed TWSE report row")
+        code,name,price=row[ci],row[ni],row[pi]
+        if not isinstance(code,str) or not re.fullmatch(r"[0-9A-Z]+",code) or code in seen or not isinstance(name,str) or not name.strip():
+            raise ValueError("Duplicate or malformed TWSE report security")
+        seen.add(code)
+        # Suspended/no-trade instruments are not invented closes.
+        if not isinstance(price,str) or not re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?",price): continue
+        value=decimal.Decimal(price.replace(",",""))
+        if value<=0: continue
+        rows.append(dict(code=code,name=name.strip(),close=str(value),market="TWSE",
+                         date=day.isoformat(),source=twse_report_url(day),previous_close=None))
+    if len(rows)<100: raise ValueError("Incomplete TWSE close report")
+    return rows
+
 def historical_close(market, day):
     if market=="TWSE":
-        url="https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date="+day.strftime("%Y%m%d")+"&type=ALLBUT0999&response=json"
+        url=twse_report_url(day)
+        return {r["code"]:r["close"] for r in twse_report_rows(fetch(url),day)},url
     else:
         roc=f"{day.year-1911}/{day.month:02d}/{day.day:02d}"
         url="https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date="+roc+"&id=&response=json"
@@ -106,29 +151,56 @@ def twse_preopen_repair(snapshot,ref,now,*,fetcher=fetch,loader=historical_close
         return close.date(day)
     existing=verified_day(snapshot)
     expected=local.date() if after_close else prior_weekday(local.date())
-    if existing==expected:
+    status_now=snapshot.get("status",{}).get("TWSE",{})
+    previous_fallback=status_now.get("fallback_scope")=="listed_ordinary_only"
+    if existing==expected and not previous_fallback:
         return snapshot,False,"already_ready"
-    fresh=normalize("TWSE",fetcher(SOURCES["TWSE"]))
-    days={close.date(r["date"]) for r in fresh}
-    if len(days)!=1: raise ValueError("Mixed-date TWSE snapshot")
-    day=next(iter(days))
-    if day>local.date() or (day==local.date() and not after_close) or (local.date()-day).days>4 or (existing and day<existing):
-        raise ValueError("Official snapshot is not a verified completed session")
-    # Require independent official previous close and date; never derive from
-    # signed change or substitute previous intraday prices.
-    attach_previous(fresh,loader)
-    other=[r for r in snapshot.get("rows",[]) if r.get("market")!="TWSE"]
-    status=dict(snapshot.get("status",{}))
-    status["TWSE"]={"ok":True,"count":len(fresh),"source":SOURCES["TWSE"]}
-    candidate=dict(snapshot,rows=fresh+other,status=status,fetched_at=local.isoformat())
-    verified=verified_day(candidate)
-    if verified!=day:
-        raise ValueError("Repaired snapshot did not pass listed ordinary identity and breadth gate")
-    if existing and day==existing:
-        # The official endpoint confirms the older last session (e.g. holiday).
-        # A verified existing baseline does not require a data-only commit.
-        return snapshot,False,"official_prior_confirmed"
-    return candidate,True,"repaired"
+    def candidate_for(fresh, source, fallback=False):
+        # Require independently dated official previous closes, not signed
+        # daily changes. The official current identity gates breadth.
+        attach_previous(fresh,loader)
+        ids=close.reference_rows(ref,now,minimum)
+        other=[r for r in snapshot.get("rows",[]) if r.get("market")!="TWSE"
+               or (fallback and r.get("code") not in ids)]
+        status=dict(snapshot.get("status",{}))
+        status["TWSE"]={"ok":True,"count":len(fresh),"source":source}
+        if fallback:
+            status["TWSE"].update(fallback_scope="listed_ordinary_only",report_date=expected.isoformat())
+        candidate=dict(snapshot,rows=fresh+other,status=status,fetched_at=local.isoformat())
+        if verified_day(candidate)!=expected:
+            raise ValueError("Repaired snapshot did not pass ordinary identity and breadth gate")
+        return candidate
+    primary_old=False
+    try:
+        fresh=normalize("TWSE",fetcher(SOURCES["TWSE"]))
+        days={close.date(r["date"]) for r in fresh}
+        if len(days)!=1: raise ValueError("Mixed-date TWSE snapshot")
+        day=next(iter(days))
+        if day>expected or (existing and day<existing and existing!=expected):
+            raise ValueError("Official snapshot is not a verified completed session")
+        if day==expected:
+            return candidate_for(fresh,SOURCES["TWSE"]),True,"repaired"
+        primary_old=True
+        print("TWSE primary has older session:",day.isoformat(),"expected:",expected.isoformat())
+    except Exception as exc:
+        print("TWSE primary preparation unavailable:",type(exc).__name__)
+    if existing==expected and previous_fallback:
+        return snapshot,False,"dated_report_already_ready"
+    # Try the explicitly requested date, never a substituted older or
+    # undated report. Update current ordinary holdings universe only; retain
+    # other instruments and other markets. The old snapshot is untouched.
+    try:
+        ids=close.reference_rows(ref,now,minimum)
+        source=twse_report_url(expected)
+        report=twse_report_rows(fetcher(source),expected)
+        if not report: raise ValueError("No expected completed report")
+        fresh=[r for r in report if r["code"] in ids and ids[r["code"]][1]<=expected]
+        return candidate_for(fresh,source,True),True,"repaired_dated_report"
+    except Exception as exc:
+        print("TWSE dated report preparation unavailable:",type(exc).__name__)
+        if primary_old and existing:
+            return snapshot,False,"expected_report_unavailable"
+        raise ValueError("Neither official source verified the expected completed session") from exc
 
 def run_twse_preopen(allow_after_close=False):
     from scripts import listed_autopilot as close
@@ -151,9 +223,41 @@ def run_twse_preopen(allow_after_close=False):
         tmp.replace(path)
     print("TWSE preopen repair:",reason,"changed",changed)
 
+def repair_evening_candidate(candidate,prior,now,*,verifier=None,fetcher=fetch,loader=historical_close,minimum=None,clock=None):
+    """Apply the same listed-only fallback to the regular evening refresh.
+    Failure must not prevent the unchanged other-venue refresh from publishing.
+    """
+    from scripts import listed_autopilot as close
+    local=now.astimezone(close.TZ)
+    if local.weekday()>=5 or local.time()<datetime.time(14,30): return candidate
+    twse=[r for r in candidate.get("rows",[]) if r.get("market")=="TWSE"]
+    if candidate.get("status",{}).get("TWSE",{}).get("ok") is True and twse and {r.get("date") for r in twse}=={local.date().isoformat()}:
+        return candidate
+    try:
+        ref=(verifier or close.verify_live)()
+        now=(clock or (lambda:datetime.datetime.now(close.TZ)))()
+        if now.astimezone(close.TZ).date()!=local.date(): return candidate
+        seed=candidate
+        # A later stale OpenAPI request must not demote a previously validated
+        # current-day fallback solely because the ordinary endpoint failed.
+        if prior.get("status",{}).get("TWSE",{}).get("fallback_scope")=="listed_ordinary_only":
+            day,_,covered,universe=close.market_view(prior,ref,now,minimum or close.MINIMUM_ROWS)
+            if day==local.date().isoformat() and covered>=30 and covered*5>=universe*3:
+                seed=dict(candidate,rows=[r for r in prior["rows"] if r.get("market")=="TWSE"]+
+                          [r for r in candidate["rows"] if r.get("market")!="TWSE"],
+                          status=dict(candidate["status"],TWSE=prior["status"]["TWSE"]))
+        result,changed,reason=twse_preopen_repair(seed,ref,now,fetcher=fetcher,loader=loader,
+                                              minimum=minimum,allow_after_close=True)
+        print("TWSE evening preparation:",reason,"changed",changed)
+        return result
+    except Exception as exc:
+        print("TWSE evening preparation unavailable:",type(exc).__name__)
+        return candidate
+
 def main():
     path=pathlib.Path("data/quotes.json")
-    old=json.loads(path.read_text(encoding="utf-8")).get("rows",[]) if path.exists() and path.stat().st_size else []
+    old_snapshot=json.loads(path.read_text(encoding="utf-8")) if path.exists() and path.stat().st_size else {}
+    old=old_snapshot.get("rows",[])
     prior={(r["market"],r["code"]):r for r in old}
     rows=[]
     status={}
@@ -181,11 +285,13 @@ def main():
             r["previous_source"]=prev.get("previous_source")
         # A skipped trading session cannot be treated as the previous close.
     attach_previous([r for r in rows if status[r["market"]]["ok"]])
+    now=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+    result=repair_evening_candidate(dict(fetched_at=now.isoformat(timespec="seconds"),rows=rows,status=status),old_snapshot,now)
     path.parent.mkdir(exist_ok=True)
     tmp=path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"fetched_at":datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds"),"rows":rows,"status":status},ensure_ascii=False),encoding="utf-8")
+    tmp.write_text(json.dumps(result,ensure_ascii=False),encoding="utf-8")
     tmp.replace(path)
-    print("Validated rows:",len(rows))
+    print("Validated rows:",len(result["rows"]))
 if __name__=="__main__":
     import sys
     if sys.argv[1:]==["--twse-preopen"]: run_twse_preopen()
