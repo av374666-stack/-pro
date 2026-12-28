@@ -160,6 +160,58 @@ class Intraday(unittest.TestCase):
         self.assertEqual(s["sessions"][0]["frames"][0]["plan"]["state"],"observe_incomplete")
         s["sessions"][0]["watch"]["market_covered"]=1
         with self.assertRaises(ValueError): i.validate(s,self.now)
+    def liquidity_fixture(self):
+        prices={str(n):(105. if n<1015 else 100. if n<1028 else 97.) for n in range(1000,1040)}
+        self.snap,self.ref,_=fixture(dt.date(2026,12,24),dt.date(2026,12,23),prices,{k:100. for k in prices})
+        self.ref["retrieved_at"]=self.now.isoformat()
+        archive={"date":"2026-12-24","source":i.liquidity_source("2026-12-24"),
+                 "fetched_at":"2026-12-24T18:00:00+08:00","tables":[{"fields":["證券代號","成交筆數","收盤價"],
+                 "data":[[k,f"{int(k):,}",str(p)] for k,p in prices.items()]}]}
+        return archive
+    def test_liquidity_prior_transactions_preserve_diversity_and_gate(self):
+        archive=self.liquidity_fixture()
+        original=i.watch(self.snap,self.ref,self.now,minimum=30)
+        self.wl=i.watch(self.snap,self.ref,self.now,minimum=30,liquidity_archive=archive)
+        self.assertEqual(self.wl["liquidity"]["matched_count"],40)
+        self.assertEqual(self.wl["liquidity"]["report_sha256"],i.close.digest(archive))
+        self.assertNotEqual(set(self.wl["rows"]),set(original["rows"]))
+        self.assertEqual(set(self.wl["rows"]),{str(n) for n in list(range(1007,1015))+list(range(1022,1028))+list(range(1034,1040))})
+        self.assertEqual(i.min_marks(self.wl),16)
+        q=self.quotes(self.now,101);q["rows"]=q["rows"][:15]
+        state,ok=i.advance(i.empty(),self.snap,self.ref,q,self.now,minimum=30,liquidity_archive=archive)
+        self.assertTrue(ok)
+        self.assertEqual(state["sessions"][0]["frames"][0]["plan"]["state"],"observe_incomplete")
+        self.assertEqual(i.mobile_summary(state,self.now,"c"*40)["watch_liquidity"]["matched_count"],40)
+        # Archive absence cannot change fixed membership mid-session.
+        later=self.now+dt.timedelta(minutes=15)
+        self.assertEqual(i.advance(state,self.snap,self.ref,self.quotes(later,101),later,minimum=30),(state,False))
+        state["sessions"][0]["watch"]["liquidity"]["fetched_at"]=later.isoformat()
+        with self.assertRaises(ValueError): i.validate(state,later)
+    def test_invalid_liquidity_falls_back_without_smaller_watch(self):
+        import copy
+        archive=self.liquidity_fixture()
+        baseline=i.watch(self.snap,self.ref,self.now,minimum=30)
+        for altered in (dict(archive,source="https://example.com"),dict(archive,date="2026-12-28"),
+                        dict(archive,fetched_at="2026-12-28T09:06:00+08:00"),
+                        dict(archive,fetched_at="2026-12-24T13:00:00+08:00")):
+            self.assertEqual(i.watch(self.snap,self.ref,self.now,minimum=30,liquidity_archive=altered),baseline)
+        bad=copy.deepcopy(archive)
+        for row in bad["tables"][0]["data"][:10]: row[2]="999"
+        self.assertEqual(i.watch(self.snap,self.ref,self.now,minimum=30,liquidity_archive=bad),baseline)
+        bad=copy.deepcopy(archive);bad["tables"][0]["data"] += bad["tables"][0]["data"][:10]
+        self.assertEqual(i.watch(self.snap,self.ref,self.now,minimum=30,liquidity_archive=bad),baseline)
+        self.assertEqual(i.min_marks(baseline),16)
+    def test_new_archive_does_not_rewrite_same_day_existing_watch(self):
+        archive=self.liquidity_fixture()
+        self.wl=i.watch(self.snap,self.ref,self.now,minimum=30)
+        state,ok=self.step(i.empty(),self.now,101)
+        self.assertTrue(ok)
+        at=self.now+dt.timedelta(minutes=15)
+        # Existing session keeps the original watch and can still record.
+        newer,ok=i.advance(state,self.snap,self.ref,self.quotes(at,101),at,minimum=30,liquidity_archive=archive)
+        self.assertTrue(ok)
+        self.assertEqual(newer["sessions"][0]["watch"],state["sessions"][0]["watch"])
+        self.assertEqual(newer["sessions"][0]["frames"][0],state["sessions"][0]["frames"][0])
     def test_staged_prospective_split_vs_single_costs(self):
         s=i.empty()
         for n,price in enumerate((102,103,99,104,105)):

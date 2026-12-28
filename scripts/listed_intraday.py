@@ -7,6 +7,7 @@ Overlapping trials are independent 100k research counterfactuals, not a portfoli
 import argparse
 import datetime as dt
 import json
+import re
 import time
 import urllib.error
 from collections import Counter
@@ -25,6 +26,8 @@ SLOT = 10000
 MAX_WATCH = 20
 LEGACY_MAX_WATCH = 10
 WATCH_RULE_V2 = "prior_close_diverse_watch_v2"
+LIQUIDITY_RULE = "prior_official_transaction_count_v1"
+ARCHIVE_ROOT = Path(__file__).resolve().parents[1]/"data"/"backtest"/"raw"/"twse"
 MAX_FRAMES = 24
 MAX_AGE = 60
 ADAPTIVE_RULE = "matched_nonoverlap_pair_v1"
@@ -47,7 +50,57 @@ def session(now):
     local = now.astimezone(close.TZ)
     return local.weekday() < 5 and dt.time(9) <= local.time() <= dt.time(13,30)
 
-def watch(snapshot, ref, now, minimum=close.MINIMUM_ROWS, legacy=False):
+def liquidity_source(day):
+    return "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date="+day.replace("-","")+"&type=ALLBUT0999&response=json"
+
+def archived_liquidity(archive, day, eligible, now):
+    """Use only prior official daily transaction counts with independently
+    matching closes. Never use the archive as an intraday price source.
+    The whole prospective watch is fixed before any quotes are requested.
+    """
+    if not isinstance(archive,dict) or archive.get("date")!=day or archive.get("source")!=liquidity_source(day):
+        return None
+    try:
+        fetched=close.timestamp(archive["fetched_at"])
+        local=fetched.astimezone(close.TZ)
+        if fetched>now or local.date()<close.date(day) or (local.date()==close.date(day) and local.time()<dt.time(13,30)):
+            return None
+        required=("證券代號","成交筆數","收盤價")
+        candidates=[t for t in archive["tables"] if isinstance(t,dict) and isinstance(t.get("fields"),list) and all(t["fields"].count(k)==1 for k in required)]
+        if len(candidates)!=1:
+            return None
+        table=candidates[0]
+        code_i,count_i,price_i=(table["fields"].index(k) for k in required)
+        if not isinstance(table["data"],list):
+            return None
+        counts=Counter(r[code_i] for r in table["data"] if isinstance(r,list) and len(r)>code_i and isinstance(r[code_i],str))
+        by_code={r["code"]:r for r in eligible}
+        values={}
+        for r in table["data"]:
+            if not isinstance(r,list) or len(r)<=max(code_i,count_i,price_i):
+                continue
+            code=r[code_i]
+            if not isinstance(code,str) or code not in by_code or counts[code]!=1:
+                continue
+            raw_count=r[count_i]; raw_price=r[price_i]
+            if not isinstance(raw_count,str) or not re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)",raw_count):
+                continue
+            if not isinstance(raw_price,str) or not re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?",raw_price):
+                continue
+            count=int(raw_count.replace(",","")); price=Decimal(raw_price.replace(",",""))
+            if count>0 and price==Decimal(str(by_code[code]["close"])):
+                values[code]=count
+        # A sparse or discrepant archive must not silently narrow the watch.
+        if len(values)<MAX_WATCH or len(values)*5<len(eligible)*4:
+            return None
+        evidence={"rule":LIQUIDITY_RULE,"report_day":day,"source":archive["source"],
+                  "fetched_at":fetched.isoformat(),"report_sha256":close.digest(archive),
+                  "matched_count":len(values)}
+        return values,evidence
+    except (KeyError,TypeError,ValueError,ArithmeticError):
+        return None
+
+def watch(snapshot, ref, now, minimum=close.MINIMUM_ROWS, legacy=False, *, liquidity_archive=None):
     latest, rows, covered, universe = close.market_view(snapshot,ref,now,minimum)
     today = now.astimezone(close.TZ).date()
     if not latest or close.date(latest) >= today or not universe or covered < 30 or covered/universe < .6:
@@ -61,17 +114,41 @@ def watch(snapshot, ref, now, minimum=close.MINIMUM_ROWS, legacy=False):
     # eight rising, six near flat, six declining; fill vacancies from remaining
     # non-extreme moves. No claim of contemporaneous whole-market coverage.
     eligible=[r for r in ranked if abs(change(r))<=.10]
-    up=[r for r in eligible if change(r)>.01][:8]
-    neutral=sorted((r for r in eligible if abs(change(r))<=.01),key=lambda r:(abs(change(r)),r["code"]))[:6]
-    down=sorted((r for r in eligible if change(r)<-.01),key=lambda r:(-change(r),r["code"]))[:6]
+    liquidity=archived_liquidity(liquidity_archive,latest,eligible,now)
+    if liquidity:
+        quantity,evidence=liquidity
+        # Trade frequency, not prior return, drives observation bandwidth
+        # within the existing up/flat/down strata. No profitability claim.
+        ranked_liquid=sorted((r for r in eligible if r["code"] in quantity),key=lambda r:(-quantity[r["code"]],r["code"]))
+        up=[r for r in ranked_liquid if change(r)>.01][:8]
+        neutral=[r for r in ranked_liquid if abs(change(r))<=.01][:6]
+        down=[r for r in ranked_liquid if change(r)<-.01][:6]
+        pool=ranked_liquid
+    else:
+        up=[r for r in eligible if change(r)>.01][:8]
+        neutral=sorted((r for r in eligible if abs(change(r))<=.01),key=lambda r:(abs(change(r)),r["code"]))[:6]
+        down=sorted((r for r in eligible if change(r)<-.01),key=lambda r:(-change(r),r["code"]))[:6]
+        pool=eligible
     picks=up+neutral+down
     chosen={r["code"] for r in picks}
-    picks += [r for r in eligible if r["code"] not in chosen][:MAX_WATCH-len(picks)]
+    picks += [r for r in pool if r["code"] not in chosen][:MAX_WATCH-len(picks)]
     if not picks:
         return None
-    return {"baseline_day":latest,"selection_rule":WATCH_RULE_V2,
+    result={"baseline_day":latest,"selection_rule":WATCH_RULE_V2,
             "market_covered":covered,"market_universe":universe,"eligible_count":len(eligible),
             "rows":{r["code"]:{"isin":r["isin"],"close":r["close"]} for r in picks}}
+    if liquidity:
+        result["liquidity"]=evidence
+        for code,row in result["rows"].items():
+            row["prior_trade_count"]=quantity[code]
+    return result
+
+def watch_for_session(snapshot, ref, now, old, minimum=close.MINIMUM_ROWS, *, liquidity_archive=None):
+    # A newly available archive cannot change membership during a session.
+    legacy=bool(old and "selection_rule" not in old["watch"])
+    if old and "liquidity" not in old["watch"]:
+        liquidity_archive=None
+    return watch(snapshot,ref,now,minimum,legacy,liquidity_archive=liquidity_archive)
 
 def min_marks(wl):
     n=len(wl["rows"])
@@ -332,12 +409,27 @@ def validate(state,now):
                 raise ValueError("Invalid diversified watch coverage")
         elif seen_v2 or "selection_rule" in wl or not 1<=len(wl["rows"])<=LEGACY_MAX_WATCH:
             raise ValueError("Invalid legacy watch or selection downgrade")
+        frames=day["frames"]
+        if not isinstance(frames,list) or not 1<=len(frames)<=MAX_FRAMES:
+            raise ValueError("Invalid frame count")
+        liquidity=wl.get("liquidity")
+        if "liquidity" in wl:
+            if (not v2 or not isinstance(liquidity,dict) or liquidity.get("rule")!=LIQUIDITY_RULE
+                or liquidity.get("report_day")!=wl["baseline_day"] or liquidity.get("source")!=liquidity_source(wl["baseline_day"])
+                or not close.HEX.fullmatch(liquidity.get("report_sha256",""))
+                or type(liquidity.get("matched_count")) is not int or not MAX_WATCH<=liquidity["matched_count"]<=wl["eligible_count"]
+                or liquidity["matched_count"]*5<wl["eligible_count"]*4):
+                raise ValueError("Invalid liquidity evidence")
+            fetched=close.timestamp(liquidity["fetched_at"])
+            local=fetched.astimezone(close.TZ)
+            if (fetched>close.timestamp(day["frames"][0]["observed_at"]) or local.date()<close.date(wl["baseline_day"])
+                or (local.date()==close.date(wl["baseline_day"]) and local.time()<dt.time(13,30))):
+                raise ValueError("Liquidity report not available before observation")
         for code,r in wl["rows"].items():
+            if ("prior_trade_count" in r)!=(liquidity is not None) or (liquidity is not None and (type(r["prior_trade_count"]) is not int or r["prior_trade_count"]<=0)):
+                raise ValueError("Invalid prior transaction count")
             if not close.CODE.fullmatch(code) or not close.valid_isin(r["isin"]) or not close.positive(r["close"]):
                 raise ValueError("Invalid watch identity")
-        frames=day["frames"]
-        if not 1<=len(frames)<=MAX_FRAMES:
-            raise ValueError("Invalid frame count")
         previous=None
         last_marks={}
         for idx,f in enumerate(frames):
@@ -383,14 +475,14 @@ def validate(state,now):
         prior_day=date
     return state
 
-def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS,*,window=None):
+def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS,*,window=None,liquidity_archive=None):
     validate(state,now)
     if not session(now):
         return state,False
     today=now.astimezone(close.TZ).date().isoformat()
     sessions=state["sessions"]
     old=sessions[-1] if sessions and sessions[-1]["day"]==today else None
-    wl=watch(snapshot,ref,now,minimum,legacy=bool(old and "selection_rule" not in old["watch"]))
+    wl=watch_for_session(snapshot,ref,now,old,minimum,liquidity_archive=liquidity_archive)
     if wl is None:
         return state,False
     # Freeze prior-close universe for this session; never rewrite its history.
@@ -458,6 +550,8 @@ def mobile_summary(state, now, release_sha):
             "watch_market_covered":latest["watch"].get("market_covered") if latest else None,
             "watch_market_universe":latest["watch"].get("market_universe") if latest else None,
             "watch_eligible_count":latest["watch"].get("eligible_count") if latest else None,
+            "watch_liquidity":({k:latest["watch"]["liquidity"][k] for k in ("rule","report_day","matched_count")}
+                               if latest and "liquidity" in latest["watch"] else None),
             "plan_state":last["plan"]["state"] if last else "waiting_first_observation",
             "pick_codes":picks,"previous_picks":frames[-2]["plan"]["picks"] if len(frames)>1 else None,
             "completed_proxy_trials":base["completed_proxy_trials"],"last_proxy_pnl":base["last_proxy_pnl"],
@@ -511,7 +605,7 @@ def capture_with_retry(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=None,
             sleep(5)
     return state,False,diagnostics
 
-def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=None,minimum=close.MINIMUM_ROWS):
+def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=None,minimum=close.MINIMUM_ROWS,liquidity_archive=None):
     """Collect only same-source trade observations within a fixed live window.
     Query insufficient/soon-expiring identities again, no cross-window reuse.
     Stop at the unchanged coverage threshold or hard request/time limits.
@@ -588,7 +682,7 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
     current=window_marks(window,wl,decision,previous)
     if not current:
         return state,False,diagnostics+[{"state":"no_fresh_window_marks","window_marks":0,"min_marks":min_marks(wl)}]
-    result,changed=advance(state,snapshot,ref,None,decision,minimum,window=window)
+    result,changed=advance(state,snapshot,ref,None,decision,minimum,window=window,liquidity_archive=liquidity_archive)
     diagnostics.append({"state":"recorded" if changed else "replay_or_watch_guard","window_marks":len(current),
                         "min_marks":min_marks(wl),"receipts":len(window["attempts"]),"elapsed_seconds":round((decision-start).total_seconds(),3)})
     return result,changed,diagnostics
@@ -617,12 +711,22 @@ def main():
     snapshot=json.loads(args.snapshot.read_text())
     now=dt.datetime.now(close.TZ)
     old=state["sessions"][-1] if state["sessions"] and state["sessions"][-1]["day"]==now.date().isoformat() else None
-    wl=watch(snapshot,ref,now,legacy=bool(old and "selection_rule" not in old["watch"]))
-    if not wl or not session(now):
+    baseline=watch_for_session(snapshot,ref,now,old)
+    liquidity_archive=None
+    if baseline and (old is None or "liquidity" in old["watch"]):
+        # Read the existing official archive, never add an extra live request.
+        archived=ARCHIVE_ROOT/(baseline["baseline_day"].replace("-","")+".json")
+        try:
+            if archived.stat().st_size<=4_000_000:
+                liquidity_archive=json.loads(archived.read_text(encoding="utf-8"))
+        except (OSError,ValueError) as exc:
+            print("Prior liquidity archive unavailable:",type(exc).__name__)
+    wl=watch_for_session(snapshot,ref,now,old,liquidity_archive=liquidity_archive)
+    if not wl or not session(now) or (old and old["watch"]!=wl):
         print("TWSE intraday: no eligible bounded watch list")
         return
     previous = close.timestamp(old["frames"][-1]["observed_at"]) if old else None
-    state,changed,diagnostics=capture_bounded_window(state,snapshot,ref,wl)
+    state,changed,diagnostics=capture_bounded_window(state,snapshot,ref,wl,liquidity_archive=liquidity_archive)
     now=dt.datetime.now(close.TZ)
     print("TWSE intraday capture diagnostics:",json.dumps(diagnostics,ensure_ascii=False,sort_keys=True))
     if changed:
