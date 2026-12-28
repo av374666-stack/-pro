@@ -15,6 +15,7 @@ from pathlib import Path
 
 from scripts import listed_autopilot as close
 from scripts import intraday_quotes as mis
+from scripts import fugle_intraday as independent
 from scripts.paper_execution_core import simulate_round_trip
 
 SCOPE = "twse_intraday_trade_proxy_research_only"
@@ -620,6 +621,7 @@ def main():
     if not wl or not session(now):
         print("TWSE intraday: no eligible bounded watch list")
         return
+    previous = close.timestamp(old["frames"][-1]["observed_at"]) if old else None
     state,changed,diagnostics=capture_bounded_window(state,snapshot,ref,wl)
     now=dt.datetime.now(close.TZ)
     print("TWSE intraday capture diagnostics:",json.dumps(diagnostics,ensure_ascii=False,sort_keys=True))
@@ -627,6 +629,12 @@ def main():
         temp=args.ledger.with_suffix(".tmp")
         temp.write_bytes(close.canonical(state)); temp.replace(args.ledger)
     print("TWSE intraday capture:",changed,json.dumps(report(state,now),ensure_ascii=False))
+    # Optional independent source capability test, isolated from every ledger,
+    # suggested action and simulated fill. No cross-source coverage arithmetic.
+    # A completed sufficient MIS window needs no additional provider requests.
+    if diagnostics[-1].get("window_marks", 0) < min_marks(wl):
+        probe = independent.probe(list(wl["rows"]), min_marks(wl), previous=previous)
+        print("Independent feed capability:", json.dumps(probe, sort_keys=True))
 
 if __name__=="__main__":
     main()
