@@ -89,6 +89,17 @@ def verify(browser, sha, require_research=False, require_autopilot=False, requir
             intraday=evidence.json()
             assert intraday["release_sha"]==sha and intraday["real_orders"] is False and intraday["production_eligible"] is False
             expect(page.locator(".daily-intraday-brief")).to_be_visible(timeout=30000)
+            if "latest_capture_check" in intraday:
+                brief=page.locator(".daily-hero .daily-intraday-brief")
+                expect(brief).to_be_visible()
+                check=intraday["latest_capture_check"]
+                if check and check["fresh_count"] is not None:
+                    expect(brief).to_contain_text(f"{check['fresh_count']}／{check['watch_count']} 檔")
+                elif check:
+                    expect(brief).to_contain_text("覆蓋未核驗")
+                elif intraday["observed_sessions"]:
+                    expect(brief).to_contain_text(f"{intraday['marks_count']}／{intraday['watch_count']} 檔")
+                print("PASS public phone first-screen capture health:",check["outcome"] if check else "historical observation only")
             page.locator(".daily-shadow-fold summary").click()
             panel=page.locator(".daily-intraday-panel")
             expect(panel).to_have_attribute("data-status","verified-intraday-only",timeout=30000)

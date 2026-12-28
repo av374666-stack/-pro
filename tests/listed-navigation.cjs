@@ -73,7 +73,7 @@ const end=html.indexOf("// Live trades: personal",start);
 const gateLine=html.match(/^function dailyJointEligible\(.*$/m);
 assert.ok(start>=0&&end>start&&gateLine,"inline paper engine missing");
 const paper=vm.runInNewContext(html.slice(start,end)+"\n"+gateLine[0]+
-  "\n({dailyScenario,dailyPaperCreate,dailyPaperReplay,dailyPaperBook,dailyPaperBookAdd,dailyPaperBookAdvance,dailyPaperBookSummary,dailyHoldingComparison,dailyResearchEvidence,dailyIntradayEvidence})");
+  "\n({dailyScenario,dailyPaperCreate,dailyPaperReplay,dailyPaperBook,dailyPaperBookAdd,dailyPaperBookAdvance,dailyPaperBookSummary,dailyHoldingComparison,dailyResearchEvidence,dailyIntradayEvidence,dailyIntradayBrief})");
 const makePlan=(day,capital,code="2330")=>paper.dailyPaperCreate(day,capital,[{code,label:"fixture",short:true,
   model:paper.dailyScenario(100,10,15,capital,true)}],.002);
 const legacy=makePlan("2026-12-21",100000);
@@ -188,6 +188,16 @@ for(const bad of [{...liquid.watch_liquidity,matched_count:19},{...liquid.watch_
 assert.equal(checked({...iRecord,watch_liquidity:liquid.watch_liquidity}),null);
 const diverseIncomplete={...diverse,marks_count:15,plan_state:"observe_incomplete",pick_codes:[],planned_budget_cap:0,unallocated_budget:100000};
 assert.equal(checked(diverseIncomplete),diverseIncomplete);
+const health={rule:"prospective_capture_health_v1",source:ie.source,checked_at:"2026-12-28T10:59:00+08:00",watch_rule:"prior_close_diverse_watch_v2",watch_count:20,minimum:16,outcome:"no_fresh_window_marks",fresh_count:0,frame_at:null,attempt_count:2,transport_failures:1,stale_rows:18,missing_trade_rows:2};
+const withHealth={...diverseIncomplete,latest_capture_check:health};
+assert.equal(checked(withHealth),withHealth);
+assert.match(paper.dailyIntradayBrief(withHealth),/0／20 檔.*觀望/);
+assert.equal(checked({...ie,latest_capture_check:health}).observed_frames,0);
+for(const bad of [{...health,fresh_count:1},{...health,minimum:15},{...health,checked_at:"2026-12-28T12:00:00+08:00"},{...health,frame_at:diverse.last_observed_at},{...health,unexpected:true},{...health,stale_rows:41},{...health,checked_at:"2026-12-28T08:59:00+08:00"}])assert.equal(checked({...diverseIncomplete,latest_capture_check:bad}),null);
+const recorded={...health,outcome:"recorded",checked_at:"2026-12-28T10:30:01+08:00",fresh_count:15,frame_at:diverse.last_observed_at};
+assert.equal(checked({...diverseIncomplete,latest_capture_check:recorded}).latest_capture_check,recorded);
+assert.equal(checked({...diverseIncomplete,latest_capture_check:{...recorded,frame_at:"2026-12-28T10:29:00+08:00"}}),null);
+
 for(const invalid of [{...diverse,marks_count:15},{...diverse,watch_min_marks:15},{...diverse,watch_market_covered:500},{...diverse,watch_eligible_count:19},{...diverse,watch_selection_rule:"previous_close_bounded_watch_v1"}])assert.equal(checked(invalid),null);
 for(const bad of [{...ie,real_orders:true},{...ie,last_proxy_pnl:0},{...ie,release_sha:"b".repeat(40)},
  {...iRecord,last_observed_at:"2026-12-28T12:00:00+08:00"},{...iRecord,marks_count:4},
