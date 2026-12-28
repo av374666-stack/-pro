@@ -146,12 +146,15 @@ def scenario(browser, case):
         expect(brief).to_contain_text("觀望")
         # Verify the actual first screen immediately on opening, before any
         # automated scrolling, inputs, selections or opening detail panels.
-        page.wait_for_function("""() => {
-            const r=document.querySelector('.daily-hero .daily-intraday-brief')?.getBoundingClientRect();
+        assert brief.evaluate("(node) => node.parentElement.firstElementChild===node"), "later layout moved capture check away from first position"
+        geometry=page.evaluate("""() => {
+            const r=document.querySelector('.daily-hero .daily-intraday-brief').getBoundingClientRect();
             const nav=document.querySelector('#nav')?.getBoundingClientRect();
-            return r && r.top>=0 && r.bottom<=Math.min(innerHeight,nav?.top??innerHeight);
-        }""",timeout=5000)
-        print("PASS initial 393x873 capture check without scrolling",brief.bounding_box())
+            return {top:r.top,bottom:r.bottom,viewport:innerHeight,navTop:nav?.top??innerHeight,scrollY:scrollY};
+        }""")
+        print("Initial 393x873 capture-check geometry",geometry)
+        assert 0<=geometry["top"]<geometry["bottom"]<=min(geometry["viewport"],geometry["navTop"]), "capture check not fully visible before interaction"
+        print("PASS initial 393x873 capture check without scrolling")
     if case in ("missing-financial-projection","invalid-financial-projection"):
         expect(page.locator(".daily-hero h3").first).to_have_text("資料不足・觀望",timeout=15000)
         assert page.evaluate("['zhifuHoldings','zhifuClosed','zhifuSyncedTradesV1'].every(k=>localStorage.getItem(k)==='[]')")
