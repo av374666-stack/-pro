@@ -177,6 +177,55 @@ class Intraday(unittest.TestCase):
         self.assertIsNotNone(baseline)
         self.assertEqual(i.watch(self.snap,self.ref,self.now,minimum=30,liquidity_archive=archive),baseline)
         self.assertNotIn("liquidity",baseline)
+    def test_dated_fallback_can_rank_activity_but_never_claim_independence(self):
+        import copy,tempfile,json
+        from pathlib import Path
+        archive=self.liquidity_fixture()
+        self.snap["status"]["TWSE"].update(source=archive["source"],ok=True,
+            fallback_scope="listed_ordinary_only",report_date=archive["date"])
+        base=i.watch(self.snap,self.ref,self.now,minimum=30)
+        self.wl=i.watch(self.snap,self.ref,self.now,minimum=30,liquidity_archive=archive)
+        self.assertEqual(len(self.wl["rows"]),20)
+        self.assertEqual(i.min_marks(self.wl),16)
+        self.assertNotEqual(set(base["rows"]),set(self.wl["rows"]))
+        self.assertNotIn("liquidity",self.wl)
+        self.assertEqual(self.wl["activity"]["rule"],i.ACTIVITY_RULE)
+        self.assertIs(self.wl["activity"]["independent_close_check"],False)
+        self.assertEqual(self.wl["activity"]["matched_count"],40)
+        # No fake liquidity or trade by merely reading the prior report.
+        at=self.now.replace(hour=8,minute=40)
+        self.ref["retrieved_at"]=at.isoformat()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/"20261224.json").write_text(json.dumps(archive))
+            prep=i.prepare_opening(self.snap,self.ref,at,root,minimum=30,clock=lambda:at)
+            self.assertEqual(prep["status"],"ready_activity_only")
+            self.assertFalse(prep["archive_repaired"])
+            state,ok=i.record_opening_readiness(i.empty(),prep,at)
+            self.assertTrue(ok);self.assertEqual(state["sessions"],[])
+        # 15 marks and 61-second-old trade cannot pass the gate.
+        q=self.quotes(self.now,101);q["rows"]=q["rows"][:16]
+        q["rows"][-1]["quote_time"]=(self.now-dt.timedelta(seconds=61)).isoformat()
+        state,ok=i.advance(state,self.snap,self.ref,q,self.now,minimum=30,liquidity_archive=archive)
+        self.assertTrue(ok);self.assertEqual(state["sessions"][0]["frames"][0]["plan"]["state"],"observe_incomplete")
+        summary=i.mobile_summary(state,self.now,"a"*40)
+        self.assertIsNone(summary["watch_liquidity"])
+        self.assertIs(summary["watch_activity"]["independent_close_check"],False)
+        self.assertEqual(summary["marks_count"],15)
+        self.assertEqual(summary["completed_proxy_trials"],0)
+        # Conflicting or mistimed source cannot seed activity.
+        wrong=dict(archive,fetched_at=(self.now+dt.timedelta(seconds=1)).isoformat())
+        self.assertNotIn("activity",i.watch(self.snap,self.ref,self.now,minimum=30,liquidity_archive=wrong))
+        bad=copy.deepcopy(state);bad["sessions"][0]["watch"]["activity"]["independent_close_check"]=True
+        with self.assertRaises(ValueError):i.validate(bad,self.now)
+        bad=copy.deepcopy(state);bad["sessions"][0]["watch"]["liquidity"]=dict(bad["sessions"][0]["watch"]["activity"],rule=i.LIQUIDITY_RULE)
+        with self.assertRaises(ValueError):i.validate(bad,self.now)
+
+    def test_new_watch_never_reduces_fixed_twenty_symbol_target(self):
+        prices={str(n):(101. if n<1019 else 150.) for n in range(1000,1040)}
+        self.snap,self.ref,_=fixture(dt.date(2026,12,24),dt.date(2026,12,23),prices,{k:100. for k in prices})
+        self.ref["retrieved_at"]=self.now.isoformat()
+        self.assertIsNone(i.watch(self.snap,self.ref,self.now,minimum=30))
+
     def test_preopen_verified_archive_repair_readiness_and_no_market_sample(self):
         import tempfile,json,copy
         from pathlib import Path

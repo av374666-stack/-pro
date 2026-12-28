@@ -30,6 +30,7 @@ MAX_WATCH = 20
 LEGACY_MAX_WATCH = 10
 WATCH_RULE_V2 = "prior_close_diverse_watch_v2"
 LIQUIDITY_RULE = "prior_official_transaction_count_v1"
+ACTIVITY_RULE = "prior_same_report_activity_only_v1"
 ARCHIVE_ROOT = Path(__file__).resolve().parents[1]/"data"/"backtest"/"raw"/"twse"
 MAX_FRAMES = 24
 MAX_AGE = 60
@@ -54,7 +55,7 @@ BATCH_MODES = ("full_first","split_first")
 BATCH_HISTORY = 12
 BATCH_MIN_WINDOWS = 3
 OPENING_RULE = "prospective_preopen_readiness_v1"
-OPENING_STATES = ("ready_liquidity","ready_fallback","blocked_baseline","blocked_identity")
+OPENING_STATES = ("ready_liquidity","ready_activity_only","ready_fallback","blocked_baseline","blocked_identity")
 
 
 def session(now):
@@ -72,8 +73,9 @@ def liquidity_source(day):
     return "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date="+day.replace("-","")+"&type=ALLBUT0999&response=json"
 
 def archived_liquidity(archive, day, eligible, now):
-    """Use only prior official daily transaction counts with independently
-    matching closes. Never use the archive as an intraday price source.
+    """Read prior official daily transaction counts with matching closes.
+    The caller must determine independent versus same-report provenance.
+    Never use the archive as an intraday price source.
     The whole prospective watch is fixed before any quotes are requested.
     """
     if not isinstance(archive,dict) or archive.get("date")!=day or archive.get("source")!=liquidity_source(day):
@@ -132,12 +134,27 @@ def watch(snapshot, ref, now, minimum=close.MINIMUM_ROWS, legacy=False, *, liqui
     # eight rising, six near flat, six declining; fill vacancies from remaining
     # non-extreme moves. No claim of contemporaneous whole-market coverage.
     eligible=[r for r in ranked if abs(change(r))<=.10]
-    # An MI_INDEX fallback is an official dated baseline, but another copy
-    # of that same report is not an independent close cross-check.
-    source=snapshot.get("status",{}).get("TWSE",{}).get("source")
-    liquidity=None if source==liquidity_source(latest) else archived_liquidity(liquidity_archive,latest,eligible,now)
-    if liquidity:
-        quantity,evidence=liquidity
+    # No new session can claim the user's 16/20 gate with fewer than 20
+    # eligible ordinary shares. Historical smaller watches remain replayable.
+    if len(eligible)<MAX_WATCH:
+        return None
+    status=snapshot.get("status",{}).get("TWSE",{})
+    source=status.get("source")
+    same_report=source==liquidity_source(latest)
+    # The official fallback baseline is dated and identity-verified, but its
+    # transaction count can only guide observation bandwidth. It must never
+    # count as an independent price cross-check or as a fresh quote.
+    counts=archived_liquidity(liquidity_archive,latest,eligible,now)
+    evidence_key=None
+    if counts and not same_report:
+        evidence_key="liquidity"
+    elif (counts and same_report and status.get("fallback_scope")=="listed_ordinary_only"
+          and status.get("report_date")==latest and status.get("ok") is True):
+        evidence_key="activity"
+    if evidence_key:
+        quantity,evidence=counts
+        if evidence_key=="activity":
+            evidence=dict(evidence,rule=ACTIVITY_RULE,independent_close_check=False)
         # Trade frequency, not prior return, drives observation bandwidth
         # within the existing up/flat/down strata. No profitability claim.
         ranked_liquid=sorted((r for r in eligible if r["code"] in quantity),key=lambda r:(-quantity[r["code"]],r["code"]))
@@ -158,8 +175,8 @@ def watch(snapshot, ref, now, minimum=close.MINIMUM_ROWS, legacy=False, *, liqui
     result={"baseline_day":latest,"selection_rule":WATCH_RULE_V2,
             "market_covered":covered,"market_universe":universe,"eligible_count":len(eligible),
             "rows":{r["code"]:{"isin":r["isin"],"close":r["close"]} for r in picks}}
-    if liquidity:
-        result["liquidity"]=evidence
+    if evidence_key:
+        result[evidence_key]=evidence
         for code,row in result["rows"].items():
             row["prior_trade_count"]=quantity[code]
     return result
@@ -167,7 +184,7 @@ def watch(snapshot, ref, now, minimum=close.MINIMUM_ROWS, legacy=False, *, liqui
 def watch_for_session(snapshot, ref, now, old, minimum=close.MINIMUM_ROWS, *, liquidity_archive=None):
     # A newly available archive cannot change membership during a session.
     legacy=bool(old and "selection_rule" not in old["watch"])
-    if old and "liquidity" not in old["watch"]:
+    if old and not any(k in old["watch"] for k in ("liquidity","activity")):
         liquidity_archive=None
     return watch(snapshot,ref,now,minimum,legacy,liquidity_archive=liquidity_archive)
 
@@ -237,7 +254,7 @@ def prepare_opening(snapshot,ref,now,archive_dir=ARCHIVE_ROOT,*,minimum=close.MI
     if not preopen(observed): return None
     wl=watch(snapshot,ref,observed,minimum,liquidity_archive=raw)
     if not wl: return dict(status="blocked_baseline",watch=None,archive_repaired=False)
-    return dict(status="ready_liquidity" if "liquidity" in wl else "ready_fallback",watch=wl,archive_repaired=repaired)
+    return dict(status="ready_liquidity" if "liquidity" in wl else "ready_activity_only" if "activity" in wl else "ready_fallback",watch=wl,archive_repaired=repaired)
 
 def validate_opening_readiness(state,now):
     r=state.get("opening_readiness")
@@ -663,20 +680,27 @@ def validate(state,now):
         if not isinstance(frames,list) or not 1<=len(frames)<=MAX_FRAMES:
             raise ValueError("Invalid frame count")
         liquidity=wl.get("liquidity")
-        if "liquidity" in wl:
-            if (not v2 or not isinstance(liquidity,dict) or liquidity.get("rule")!=LIQUIDITY_RULE
-                or liquidity.get("report_day")!=wl["baseline_day"] or liquidity.get("source")!=liquidity_source(wl["baseline_day"])
-                or not close.HEX.fullmatch(liquidity.get("report_sha256",""))
-                or type(liquidity.get("matched_count")) is not int or not MAX_WATCH<=liquidity["matched_count"]<=wl["eligible_count"]
-                or liquidity["matched_count"]*5<wl["eligible_count"]*4):
+        activity=wl.get("activity")
+        if "liquidity" in wl and "activity" in wl:
+            raise ValueError("Cannot claim independent and same-report activity together")
+        evidence=liquidity if "liquidity" in wl else activity
+        if "liquidity" in wl or "activity" in wl:
+            if ("activity" in wl and (not isinstance(activity,dict) or activity.get("rule")!=ACTIVITY_RULE
+                or activity.get("independent_close_check") is not False or set(activity)!={"rule","report_day","source","fetched_at","report_sha256","matched_count","independent_close_check"})):
+                raise ValueError("Invalid same-report activity provenance")
+            if (not v2 or not isinstance(evidence,dict) or evidence.get("rule")!=(ACTIVITY_RULE if "activity" in wl else LIQUIDITY_RULE)
+                or evidence.get("report_day")!=wl["baseline_day"] or evidence.get("source")!=liquidity_source(wl["baseline_day"])
+                or not close.HEX.fullmatch(evidence.get("report_sha256",""))
+                or type(evidence.get("matched_count")) is not int or not MAX_WATCH<=evidence["matched_count"]<=wl["eligible_count"]
+                or evidence["matched_count"]*5<wl["eligible_count"]*4):
                 raise ValueError("Invalid liquidity evidence")
-            fetched=close.timestamp(liquidity["fetched_at"])
+            fetched=close.timestamp(evidence["fetched_at"])
             local=fetched.astimezone(close.TZ)
             if (fetched>close.timestamp(day["frames"][0]["observed_at"]) or local.date()<close.date(wl["baseline_day"])
                 or (local.date()==close.date(wl["baseline_day"]) and local.time()<dt.time(13,30))):
                 raise ValueError("Liquidity report not available before observation")
         for code,r in wl["rows"].items():
-            if ("prior_trade_count" in r)!=(liquidity is not None) or (liquidity is not None and (type(r["prior_trade_count"]) is not int or r["prior_trade_count"]<=0)):
+            if ("prior_trade_count" in r)!=(evidence is not None) or (evidence is not None and (type(r["prior_trade_count"]) is not int or r["prior_trade_count"]<=0)):
                 raise ValueError("Invalid prior transaction count")
             if not close.CODE.fullmatch(code) or not close.valid_isin(r["isin"]) or not close.positive(r["close"]):
                 raise ValueError("Invalid watch identity")
@@ -813,6 +837,8 @@ def mobile_summary(state, now, release_sha):
             "watch_eligible_count":latest["watch"].get("eligible_count") if latest else None,
             "watch_liquidity":({k:latest["watch"]["liquidity"][k] for k in ("rule","report_day","matched_count")}
                                if latest and "liquidity" in latest["watch"] else None),
+            "watch_activity":({k:latest["watch"]["activity"][k] for k in ("rule","report_day","matched_count","independent_close_check")}
+                               if latest and "activity" in latest["watch"] else None),
             "latest_capture_check":last_check,"next_capture_policy":next_batch,"opening_readiness":opening,
             "plan_state":last["plan"]["state"] if last else "waiting_first_observation",
             "pick_codes":picks,"previous_picks":frames[-2]["plan"]["picks"] if len(frames)>1 else None,
@@ -997,7 +1023,7 @@ def main():
     old=state["sessions"][-1] if state["sessions"] and state["sessions"][-1]["day"]==now.date().isoformat() else None
     baseline=watch_for_session(snapshot,ref,now,old)
     liquidity_archive=None
-    if baseline and (old is None or "liquidity" in old["watch"]):
+    if baseline and (old is None or any(k in old["watch"] for k in ("liquidity","activity"))):
         # Read the existing official archive, never add an extra live request.
         archived=ARCHIVE_ROOT/(baseline["baseline_day"].replace("-","")+".json")
         try:
