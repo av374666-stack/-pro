@@ -132,7 +132,10 @@ def watch(snapshot, ref, now, minimum=close.MINIMUM_ROWS, legacy=False, *, liqui
     # eight rising, six near flat, six declining; fill vacancies from remaining
     # non-extreme moves. No claim of contemporaneous whole-market coverage.
     eligible=[r for r in ranked if abs(change(r))<=.10]
-    liquidity=archived_liquidity(liquidity_archive,latest,eligible,now)
+    # An MI_INDEX fallback is an official dated baseline, but another copy
+    # of that same report is not an independent close cross-check.
+    source=snapshot.get("status",{}).get("TWSE",{}).get("source")
+    liquidity=None if source==liquidity_source(latest) else archived_liquidity(liquidity_archive,latest,eligible,now)
     if liquidity:
         quantity,evidence=liquidity
         # Trade frequency, not prior return, drives observation bandwidth

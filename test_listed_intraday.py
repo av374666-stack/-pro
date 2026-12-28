@@ -168,6 +168,15 @@ class Intraday(unittest.TestCase):
                  "fetched_at":"2026-12-24T18:00:00+08:00","tables":[{"fields":["證券代號","成交筆數","收盤價"],
                  "data":[[k,f"{int(k):,}",str(p)] for k,p in prices.items()]}]}
         return archive
+    def test_same_dated_report_is_not_independent_liquidity_confirmation(self):
+        archive=self.liquidity_fixture()
+        # Prices sourced from the same dated MI_INDEX report can serve as
+        # baseline, but must never falsely pass the independent archive gate.
+        self.snap["status"]["TWSE"]["source"]=archive["source"]
+        baseline=i.watch(self.snap,self.ref,self.now,minimum=30)
+        self.assertIsNotNone(baseline)
+        self.assertEqual(i.watch(self.snap,self.ref,self.now,minimum=30,liquidity_archive=archive),baseline)
+        self.assertNotIn("liquidity",baseline)
     def test_preopen_verified_archive_repair_readiness_and_no_market_sample(self):
         import tempfile,json,copy
         from pathlib import Path
