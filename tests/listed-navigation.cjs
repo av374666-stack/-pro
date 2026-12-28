@@ -182,6 +182,10 @@ for(const bad of [{...stagedRecord,staged:{...stagedRecord.staged,last_trial:{..
 const diverse={...iRecord,watch_selection_rule:"prior_close_diverse_watch_v2",watch_count:20,watch_min_marks:16,marks_count:16,
  watch_market_covered:800,watch_market_universe:1000,watch_eligible_count:700};
 assert.equal(checked(diverse),diverse);
+const liquid={...diverse,watch_liquidity:{rule:"prior_official_transaction_count_v1",report_day:"2026-12-24",matched_count:700}};
+assert.equal(checked(liquid),liquid);
+for(const bad of [{...liquid.watch_liquidity,matched_count:19},{...liquid.watch_liquidity,matched_count:1e6},{...liquid.watch_liquidity,report_day:"2026-12-28"},{...liquid.watch_liquidity,rule:"unverified"}])assert.equal(checked({...liquid,watch_liquidity:bad}),null);
+assert.equal(checked({...iRecord,watch_liquidity:liquid.watch_liquidity}),null);
 const diverseIncomplete={...diverse,marks_count:15,plan_state:"observe_incomplete",pick_codes:[],planned_budget_cap:0,unallocated_budget:100000};
 assert.equal(checked(diverseIncomplete),diverseIncomplete);
 for(const invalid of [{...diverse,marks_count:15},{...diverse,watch_min_marks:15},{...diverse,watch_market_covered:500},{...diverse,watch_eligible_count:19},{...diverse,watch_selection_rule:"previous_close_bounded_watch_v1"}])assert.equal(checked(invalid),null);
