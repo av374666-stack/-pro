@@ -256,6 +256,80 @@ class Intraday(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(checked_state["sessions"],state["sessions"])
         self.assertIsNone(i.mobile_summary(checked_state,later,"a"*40)["latest_capture_check"]["fresh_count"])
+    def test_prospective_acquisition_batch_warmup_and_actual_requests(self):
+        import copy
+        state=i.empty()
+        at=[self.now]
+        requests=[]
+        def fetch(channels):
+            requests.append(channels)
+            at[0]+=dt.timedelta(seconds=1)
+            return {"as_of":at[0].isoformat(),"rows":[],"fresh":0}
+        def sleep(seconds): at[0]+=dt.timedelta(seconds=seconds)
+        state,ok,diag=i.capture_bounded_window(state,self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
+        self.assertFalse(ok);self.assertEqual(len(requests[0]),20)
+        state,changed=i.record_capture_check(state,self.wl,diag,ok,at[0])
+        self.assertTrue(changed); self.assertEqual(state["sessions"],[])
+        first=state["capture_checks"][-1]
+        self.assertEqual(first["opening_policy"]["mode"],"full_first")
+        self.assertEqual(first["opening_requested"],20)
+        self.assertEqual(i.mobile_summary(state,at[0],"a"*40)["next_capture_policy"]["policy"]["mode"],"split_first")
+        at[0]+=dt.timedelta(minutes=15)
+        requests.clear()
+        def good_fetch(channels):
+            requests.append(channels)
+            at[0]+=dt.timedelta(seconds=1)
+            q=self.quotes(at[0],102)
+            q["rows"]=[r for r in q["rows"] if "tse_"+r["code"]+".tw" in channels]
+            return q
+        state,ok,diag=i.capture_bounded_window(state,self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=good_fetch,sleep=sleep,minimum=30)
+        self.assertTrue(ok);self.assertEqual([len(x) for x in requests],[10,10])
+        self.assertEqual(len(set(requests[0])|set(requests[1])),20)
+        state,changed=i.record_capture_check(state,self.wl,diag,ok,at[0])
+        self.assertTrue(changed)
+        check=state["capture_checks"][-1]
+        self.assertEqual((check["opening_policy"]["mode"],check["opening_requested"],check["fresh_count"],check["minimum"]),("split_first",10,20,16))
+        self.assertEqual(len(state["sessions"][0]["frames"]),1)
+        self.assertEqual(i.report(state,at[0])["completed_proxy_trials"],0)
+        self.assertEqual(i.mobile_summary(state,at[0],"a"*40)["next_capture_policy"]["policy"]["mode"],"full_first")
+        for change in (dict(opening_requested=20),dict(opening_policy=dict(check["opening_policy"],full_windows=0)),
+                       dict(opening_policy=dict(check["opening_policy"],full_utility=999))):
+            bad=copy.deepcopy(state);bad["capture_checks"][-1].update(change)
+            with self.assertRaises(ValueError):i.validate(bad,at[0])
+
+    def test_acquisition_batch_utility_switch_periodic_probe_and_no_fake_coverage(self):
+        def sample(mode,count=20,fresh=None,rule=i.WATCH_RULE_V2):
+            return dict(watch_rule=rule,watch_count=count,fresh_count=fresh,opening_policy=dict(rule=i.BATCH_POLICY_RULE,mode=mode))
+        w=i.WATCH_RULE_V2
+        # Unverified expiry gets no operational utility; not rewritten as a
+        # quote observation. Compare actual coverage only in the same scope.
+        checks=[sample(m,fresh=1 if m=="full_first" else 18) for m in ("full_first","split_first")*3]
+        p=i.batch_policy(checks,w,20)
+        self.assertEqual((p["mode"],p["reason"],p["full_windows"],p["split_windows"],p["full_utility"],p["split_utility"]),("split_first","recent_utility",3,3,150,2700))
+        self.assertEqual(i.batch_policy(checks+[sample("split_first",fresh=None),sample("split_first",fresh=16)],w,20)["mode"],"full_first")
+        self.assertEqual(i.batch_policy(checks+[sample("split_first",fresh=None),sample("split_first",fresh=16)],w,20)["reason"],"periodic_probe")
+        self.assertIsNone(sample("full_first")["fresh_count"])
+        self.assertEqual(i.batch_policy(checks+[sample("full_first",count=10,fresh=10)],w,20),p)
+        self.assertEqual(i.batch_policy(checks,w,10)["reason"],"small_watch")
+        for x in (p,i.batch_policy([],w,20),i.batch_policy(checks,w,10)):
+            i.validate_batch_policy(x,10 if x["reason"]=="small_watch" else 20)
+
+    def test_acquisition_policy_replay_across_bounded_history(self):
+        state=i.empty()
+        for j in range(i.MAX_CHECKS+2):
+            at=self.now+dt.timedelta(minutes=j*3)
+            p=i.batch_policy(state.get("capture_checks",[]),i.WATCH_RULE_V2,20)
+            diag=[{"attempt":1,"requested":20 if p["mode"]=="full_first" else 10,
+                   "opening_policy":p,"state":"transport_unavailable"},{"state":"no_fresh_window_marks","window_marks":0}]
+            state,ok=i.record_capture_check(state,self.wl,diag,False,at)
+            self.assertTrue(ok)
+        self.assertEqual(len(state["capture_checks"]),i.MAX_CHECKS)
+        self.assertEqual(state["sessions"],[])
+        self.assertEqual(i.report(state,at)["completed_proxy_trials"],0)
+        self.assertEqual(i.mobile_summary(state,at,"a"*40)["latest_capture_check"]["fresh_count"],0)
+        state["capture_checks"][-1]["opening_policy"]["full_windows"]+=1
+        with self.assertRaises(ValueError):i.validate(state,at)
+
     def test_staged_prospective_split_vs_single_costs(self):
         s=i.empty()
         for n,price in enumerate((102,103,99,104,105)):

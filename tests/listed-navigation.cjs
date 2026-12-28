@@ -192,6 +192,15 @@ const health={rule:"prospective_capture_health_v1",source:ie.source,checked_at:"
 const withHealth={...diverseIncomplete,latest_capture_check:health};
 assert.equal(checked(withHealth),withHealth);
 assert.match(paper.dailyIntradayBrief(withHealth),/0／20 檔.*觀望/);
+const opening={rule:"prospective_opening_batch_v1",mode:"full_first",reason:"warmup",full_windows:0,split_windows:0,full_utility:0,split_utility:0};
+const newCheck={...health,opening_policy:opening,opening_requested:20};
+const nextOpening={watch_rule:health.watch_rule,watch_count:20,policy:{...opening,mode:"split_first",full_windows:1}};
+const adaptiveHealth={...diverseIncomplete,latest_capture_check:newCheck,next_capture_policy:nextOpening};
+assert.equal(checked(adaptiveHealth),adaptiveHealth);
+assert.match(paper.dailyIntradayBrief(adaptiveHealth),/全批先取.*觀望/);
+for(const bad of [{...newCheck,opening_requested:10},{...newCheck,opening_policy:{...opening,mode:"split_first"}},{...newCheck,opening_policy:{...opening,full_utility:1}},{...newCheck,opening_policy:{...opening,rule:"unverified"}}]) assert.equal(checked({...adaptiveHealth,latest_capture_check:bad}),null);
+for(const bad of [{...nextOpening,watch_count:19},{...nextOpening,policy:{...nextOpening.policy,mode:"full_first"}},{...nextOpening,policy:{...nextOpening.policy,full_utility:1001}}]) assert.equal(checked({...adaptiveHealth,next_capture_policy:bad}),null);
+
 assert.equal(checked({...ie,latest_capture_check:health}).observed_frames,0);
 for(const bad of [{...health,fresh_count:1},{...health,minimum:15},{...health,checked_at:"2026-12-28T12:00:00+08:00"},{...health,frame_at:diverse.last_observed_at},{...health,unexpected:true},{...health,stale_rows:41},{...health,checked_at:"2026-12-28T08:59:00+08:00"}])assert.equal(checked({...diverseIncomplete,latest_capture_check:bad}),null);
 const recorded={...health,outcome:"recorded",checked_at:"2026-12-28T10:30:01+08:00",fresh_count:15,frame_at:diverse.last_observed_at};
