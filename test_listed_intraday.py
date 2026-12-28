@@ -229,6 +229,7 @@ class Intraday(unittest.TestCase):
         self.assertEqual(r["diagnostics"]["requested_identities_missing"],2)
         self.assertEqual(r["diagnostics"]["reasons"],dict(different_trade_date=1,duplicate_identity=2,fresh=1,future_trade=1,
             malformed_identity=2,missing_trade_price=1,stale_trade=1,unrequested_identity=1))
+        self.assertEqual(r["diagnostics"]["stale_age_bands"],{"over_60_to_120s":1})
         self.assertEqual(mis.decode_quotes({},channels,now)["diagnostics"]["reasons"],{"missing_response_rows":1})
 
     def test_retry_zero_then_fresh_never_blends_requests(self):
@@ -272,16 +273,17 @@ class Intraday(unittest.TestCase):
         def sleep(seconds): at[0]+=dt.timedelta(seconds=seconds)
         s,ok,diag=i.capture_bounded_window(i.empty(),self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
         self.assertTrue(ok)
-        self.assertEqual(len(requests),2)
-        self.assertEqual(len(requests[1]),17)
+        self.assertEqual(len(requests),3)
+        self.assertEqual(len(requests[1]),10)
+        self.assertLessEqual(len(requests[2]),10)
         frame=s["sessions"][0]["frames"][0]
         self.assertEqual(len(frame["marks"]),16)
         self.assertEqual(frame["plan"]["state"],"research_plan")
         self.assertEqual(diag[-1]["min_marks"],16)
-        self.assertEqual(diag[-1]["receipts"],2)
+        self.assertEqual(diag[-1]["receipts"],3)
         self.assertEqual(frame["marks"],i.window_marks(frame["capture_window"],self.wl,at[0]))
         self.assertEqual(len(frame["capture_window"]["attempts"][0]["marks"]),3)
-        self.assertEqual(len(frame["capture_window"]["attempts"][1]["marks"]),13)
+        self.assertEqual(sum(len(x["marks"]) for x in frame["capture_window"]["attempts"][1:]),13)
         frame["marks"][codes[0]]["price"]=999
         with self.assertRaises(ValueError): i.validate(s,at[0])
 
@@ -293,7 +295,7 @@ class Intraday(unittest.TestCase):
             calls.append(channels)
             at[0]+=dt.timedelta(seconds=1)
             q=self.quotes(at[0],102,offset=59 if len(calls)==1 else 1)
-            wanted=set(codes[:3] if len(calls)==1 else codes[3:16] if len(calls)==2 else [])
+            wanted=set(codes[:3] if len(calls)==1 else codes[3:16])
             q["rows"]=[r for r in q["rows"] if r["code"] in wanted and "tse_"+r["code"]+".tw" in channels]
             return q
         def sleep(seconds): at[0]+=dt.timedelta(seconds=seconds)
@@ -362,6 +364,40 @@ class Intraday(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(s,i.empty())
         self.assertEqual(diag[-1]["state"],"window_expired")
+
+    def test_window_transport_fallback_rotates_all_fixed_identities(self):
+        import urllib.error
+        at=[self.now]
+        requests=[]
+        def fetch(channels):
+            requests.append(channels)
+            at[0]+=dt.timedelta(seconds=1)
+            if len(requests)==1:
+                raise urllib.error.URLError("test")
+            return {"as_of":at[0].isoformat(),"rows":[],"fresh":0}
+        def sleep(seconds): at[0]+=dt.timedelta(seconds=seconds)
+        s,ok,diag=i.capture_bounded_window(i.empty(),self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
+        self.assertFalse(ok)
+        self.assertEqual(s,i.empty())
+        self.assertEqual(len(requests[0]),20)
+        self.assertEqual(len(requests[1]),10)
+        self.assertEqual(len(requests[2]),10)
+        self.assertTrue(set(requests[1]).isdisjoint(requests[2]))
+        self.assertEqual(set(requests[0]),set(requests[1])|set(requests[2]))
+        self.assertLessEqual(len(requests),5)
+        self.assertEqual(diag[0]["state"],"transport_unavailable")
+        self.assertEqual(diag[1]["batch_mode"],"rotating_subset")
+        self.assertEqual(diag[1]["request_elapsed_seconds"],1)
+
+    def test_quote_short_timeout_preserves_destination_gate(self):
+        q=MagicMock()
+        q.__enter__.return_value=q
+        q.geturl.return_value=mis.SOURCE
+        q.read.return_value=b'{"msgArray":[]}'
+        with patch("urllib.request.urlopen",return_value=q) as u:
+            mis.fetch_quotes(["tse_2330.tw"],timeout=6)
+            self.assertEqual(u.call_args.kwargs["timeout"],6)
+        with self.assertRaises(ValueError): mis.fetch_quotes(["tse_2330.tw"],timeout=16)
 
     def test_session_bounds_and_no_backfill(self):
         for now in [self.now.replace(hour=8),self.now.replace(hour=14),self.now-dt.timedelta(days=2)]:

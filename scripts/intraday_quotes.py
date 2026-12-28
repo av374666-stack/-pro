@@ -45,6 +45,7 @@ def decode_quotes(payload,channels,now):
     requested=set(channels)
     source_rows=payload.get("msgArray") if isinstance(payload,dict) else None
     reasons=Counter()
+    stale_age=Counter()
     if not isinstance(source_rows,list):
         reasons["missing_response_rows"]+=1
         source_rows=[]
@@ -66,23 +67,30 @@ def decode_quotes(payload,channels,now):
         else:
             q,reason=classify(r,now)
             reasons[reason]+=1
+            if reason=="stale_trade":
+                # Only aggregated age bands, no stale price or raw data.
+                stamp=dt.datetime.fromtimestamp(int(r["tlong"])/1000,TZ)
+                age=(now-stamp).total_seconds()
+                stale_age["over_60_to_120s" if age<=120 else "over_120_to_300s" if age<=300 else "over_300s"]+=1
             if q is not None:
                 rows.append(q)
     # All values are bounded aggregate counts, never raw response or credentials.
     diagnostic={"returned_rows":len(source_rows),"requested_identities_seen":len(seen),
                 "requested_identities_missing":len(requested-set(seen)),
-                "reasons":dict(sorted(reasons.items()))}
+                "reasons":dict(sorted(reasons.items())),"stale_age_bands":dict(sorted(stale_age.items()))}
     return dict(as_of=now.isoformat(),requested=len(channels),fresh=len(rows),rows=rows,
                 diagnostics=diagnostic,automatic_orders=False)
 
-def fetch_quotes(channels):
+def fetch_quotes(channels,*,timeout=15):
     if not 1<=len(channels)<=20 or any(not isinstance(c,str) or not __import__("re").fullmatch(r"(tse|otc)_[0-9]{4,6}[A-Z]?\.tw",c) for c in channels):
         raise ValueError("Invalid bounded quote request")
+    if type(timeout) not in (int,float) or not math.isfinite(timeout) or not 1<=timeout<=15:
+        raise ValueError("Invalid bounded quote timeout")
     if len(set(channels))!=len(channels):
         raise ValueError("Duplicate bounded quote request")
     url=SOURCE+"?"+urlencode({"ex_ch":"|".join(channels),"json":1,"delay":0,"_":int(time.time()*1000)})
     req=urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"Mozilla/5.0","Cache-Control":"no-cache","Pragma":"no-cache"})
-    with urllib.request.urlopen(req,timeout=15) as response:
+    with urllib.request.urlopen(req,timeout=timeout) as response:
         destination=urlsplit(response.geturl())
         if (destination.scheme,destination.netloc,destination.path)!=("https","mis.twse.com.tw","/stock/api/getStockInfo.jsp"):
             raise ValueError("Unexpected quote destination")
