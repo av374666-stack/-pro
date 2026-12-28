@@ -93,7 +93,12 @@ def verify(browser, sha, require_research=False, require_autopilot=False, requir
                 brief=page.locator(".daily-hero .daily-intraday-brief")
                 expect(brief).to_be_visible()
                 check=intraday["latest_capture_check"]
-                if check and check["fresh_count"] is not None:
+                readiness=intraday.get("opening_readiness")
+                if readiness:
+                    expect(brief).to_contain_text("開盤前")
+                    expect(brief).to_contain_text("等待實際盤中觀察")
+                    print("PASS public preopen readiness:",readiness["status"],readiness["baseline_day"],readiness["watch_count"])
+                elif check and check["fresh_count"] is not None:
                     expect(brief).to_contain_text(f"{check['fresh_count']}／{check['watch_count']} 檔")
                 elif check:
                     expect(brief).to_contain_text("覆蓋未核驗")

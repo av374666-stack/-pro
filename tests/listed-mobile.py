@@ -81,10 +81,10 @@ def scenario(browser, case):
             paired_trials=0,last_result=None,virtual_cash=100000,max_trial_allocation=50000,last_selected_count=0,
             production_eligible=case=="autopilot-invalid",real_orders=False,execution_verified=False,corporate_actions_verified=False,
             portfolio_performance_verified=False)
-    if case in ("intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-adaptive-paused","intraday-adaptive-invalid","intraday-diverse-valid","intraday-diverse-invalid","intraday-health-failed","intraday-health-invalid","intraday-staged-valid","intraday-staged-invalid"):
+    if case in ("intraday-empty","intraday-preopen-ready","intraday-preopen-blocked","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-adaptive-paused","intraday-adaptive-invalid","intraday-diverse-valid","intraday-diverse-invalid","intraday-health-failed","intraday-health-invalid","intraday-staged-valid","intraday-staged-invalid"):
         observed=today-timedelta(days=1)
         while observed.weekday()>=5: observed-=timedelta(days=1)
-        has=case!="intraday-empty"
+        has=case not in ("intraday-empty","intraday-preopen-ready","intraday-preopen-blocked")
         adaptive_case=case.startswith("intraday-adaptive-")
         diverse_case=case.startswith(("intraday-diverse-","intraday-health-"))
         staged_case=case.startswith("intraday-staged-")
@@ -115,6 +115,17 @@ def scenario(browser, case):
             virtual_cash_per_trial=100000,slot_budget=10000,max_plan_allocation=50000,
             planned_budget_cap=0,unallocated_budget=100000,real_orders=case=="intraday-invalid",execution_verified=False,
             production_eligible=False,portfolio_performance_verified=False)
+        if case.startswith("intraday-preopen-"):
+            opening_day=observed
+            baseline=opening_day-timedelta(days=1)
+            while baseline.weekday()>=5:baseline-=timedelta(days=1)
+            ready=case=="intraday-preopen-ready"
+            d=data["listed-intraday-status.json"]
+            d["opening_readiness"]=dict(rule="prospective_preopen_readiness_v1",checked_at=opening_day.isoformat()+"T08:40:00+08:00",
+                status="ready_liquidity" if ready else "blocked_baseline",baseline_day=baseline.isoformat() if ready else None,
+                watch_count=20 if ready else 0,minimum=16 if ready else 0,market_covered=800 if ready else 0,market_universe=1000 if ready else 0,archive_repaired=ready)
+            d["next_capture_policy"]=dict(watch_count=20,watch_rule="prior_close_diverse_watch_v2",policy=dict(rule="prospective_opening_batch_v1",
+                mode="full_first",reason="warmup",full_windows=0,split_windows=0,full_utility=0,split_utility=0)) if ready else None
         if case.startswith("intraday-health-"):
             data["listed-intraday-status.json"]["latest_capture_check"]=dict(rule="prospective_capture_health_v1",
                 source="https://mis.twse.com.tw/stock/api/getStockInfo.jsp",checked_at=observed.isoformat()+"T10:30:00+08:00",
@@ -144,6 +155,12 @@ def scenario(browser, case):
     page=context.new_page()
     page.goto(ORIGIN+"/",wait_until="domcontentloaded")
     page.get_by_text("一鍵智慧投資",exact=True).first.click(timeout=15000)
+    if case.startswith("intraday-preopen-"):
+        brief=page.locator(".daily-hero .daily-intraday-brief")
+        expect(brief).to_contain_text("開盤前")
+        expect(brief).to_contain_text("前日活躍名單已準備" if case=="intraday-preopen-ready" else "收盤基準未核驗・觀望")
+        expect(brief).to_contain_text("等待實際盤中觀察")
+        assert brief.evaluate("(node) => node.parentElement.firstElementChild===node")
     if case=="intraday-health-failed":
         brief=page.locator(".daily-hero .daily-intraday-brief")
         expect(brief).to_contain_text("0／20 檔")
@@ -170,7 +187,7 @@ def scenario(browser, case):
     money=page.get_by_placeholder("請輸入可用現金")
     money.fill("100000")
     money.press("Tab")
-    expected=5 if case in ("healthy-listed","held-listed","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-missing","intraday-adaptive-paused","intraday-adaptive-invalid","intraday-diverse-valid","intraday-diverse-invalid","intraday-health-failed","intraday-health-invalid","intraday-staged-valid","intraday-staged-invalid") else 2 if case=="insufficient" else 0
+    expected=5 if case in ("healthy-listed","held-listed","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","intraday-empty","intraday-preopen-ready","intraday-preopen-blocked","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-missing","intraday-adaptive-paused","intraday-adaptive-invalid","intraday-diverse-valid","intraday-diverse-invalid","intraday-health-failed","intraday-health-invalid","intraday-staged-valid","intraday-staged-invalid") else 2 if case=="insufficient" else 0
     status=page.locator(".daily-hero h3").first
     if expected:
         expect(status).to_have_text(f"規則精選 {expected} 檔",timeout=15000)
@@ -417,9 +434,13 @@ def scenario(browser, case):
         page.locator(".daily-shadow-fold summary").click()
         panel=page.locator(".daily-intraday-panel")
         assert "listed-intraday-status.json" in requested
-        if case in ("intraday-empty","intraday-valid","intraday-adaptive-paused","intraday-diverse-valid","intraday-health-failed","intraday-staged-valid"):
+        if case in ("intraday-empty","intraday-preopen-ready","intraday-preopen-blocked","intraday-valid","intraday-adaptive-paused","intraday-diverse-valid","intraday-health-failed","intraday-staged-valid"):
             expect(panel).to_have_attribute("data-status","verified-intraday-only")
-            if case=="intraday-empty":
+            if case.startswith("intraday-preopen-"):
+                expect(panel).to_contain_text("開盤前準備核驗")
+                expect(panel).to_contain_text("等待實際盤中觀察")
+                expect(panel).to_contain_text("等待首筆有效盤中觀察")
+            elif case=="intraday-empty":
                 expect(panel).to_contain_text("等待首筆有效盤中觀察")
                 expect(panel).to_contain_text("尚無完成試驗，不顯示損益")
                 expect(panel).to_contain_text("尚無成熟雙策略對照")
@@ -459,6 +480,6 @@ def scenario(browser, case):
 if __name__=="__main__":
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
-        for case in ("healthy-listed","held-listed","held-stale","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","intraday-empty","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-missing","intraday-adaptive-paused","intraday-adaptive-invalid","intraday-diverse-valid","intraday-diverse-invalid","intraday-health-failed","intraday-health-invalid","intraday-staged-valid","intraday-staged-invalid","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
+        for case in ("healthy-listed","held-listed","held-stale","research-valid","research-invalid","research-missing","autopilot-valid","autopilot-invalid","autopilot-missing","intraday-empty","intraday-preopen-ready","intraday-preopen-blocked","intraday-valid","intraday-invalid","intraday-wrong-release","intraday-missing","intraday-adaptive-paused","intraday-adaptive-invalid","intraday-diverse-valid","intraday-diverse-invalid","intraday-health-failed","intraday-health-invalid","intraday-staged-valid","intraday-staged-invalid","cached-listed","wrong-venue","wrong-financial-venue","insufficient","missing-reference","stale-reference","duplicate-reference","partial-coverage","missing-financial-projection","invalid-financial-projection"):
             scenario(browser,case)
         browser.close()

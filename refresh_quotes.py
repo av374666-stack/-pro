@@ -82,6 +82,75 @@ def attach_previous(rows, loader=historical_close):
                         r["previous_source"]=url
                 break
 
+def prior_weekday(day):
+    day-=datetime.timedelta(days=1)
+    while day.weekday()>=5: day-=datetime.timedelta(days=1)
+    return day
+
+def twse_preopen_repair(snapshot,ref,now,*,fetcher=fetch,loader=historical_close,minimum=None,allow_after_close=False):
+    """Repair only verified Taiwan listed-market closing reference before open.
+    Keep other venues byte-equivalent as JSON values; never use intraday prices.
+    If the existing ordinary-share baseline is already ready, avoid a request.
+    """
+    from scripts import listed_autopilot as close
+    if now.tzinfo is None: raise ValueError("Timezone required")
+    local=now.astimezone(close.TZ)
+    after_close=allow_after_close and datetime.time(14,30)<=local.time()
+    if local.weekday()>=5 or not (datetime.time(8)<=local.time()<datetime.time(9) or after_close):
+        return snapshot,False,"outside_preparation"
+    if minimum is None: minimum=close.MINIMUM_ROWS
+    def verified_day(value):
+        day,rows,covered,universe=close.market_view(value,ref,now,minimum)
+        if not day or not universe or covered<30 or covered*5<universe*3: return None
+        if close.date(day)>local.date() or (not after_close and close.date(day)>=local.date()):return None
+        return close.date(day)
+    existing=verified_day(snapshot)
+    expected=local.date() if after_close else prior_weekday(local.date())
+    if existing==expected:
+        return snapshot,False,"already_ready"
+    fresh=normalize("TWSE",fetcher(SOURCES["TWSE"]))
+    days={close.date(r["date"]) for r in fresh}
+    if len(days)!=1: raise ValueError("Mixed-date TWSE snapshot")
+    day=next(iter(days))
+    if day>local.date() or (day==local.date() and not after_close) or (local.date()-day).days>4 or (existing and day<existing):
+        raise ValueError("Official snapshot is not a verified completed session")
+    # Require independent official previous close and date; never derive from
+    # signed change or substitute previous intraday prices.
+    attach_previous(fresh,loader)
+    other=[r for r in snapshot.get("rows",[]) if r.get("market")!="TWSE"]
+    status=dict(snapshot.get("status",{}))
+    status["TWSE"]={"ok":True,"count":len(fresh),"source":SOURCES["TWSE"]}
+    candidate=dict(snapshot,rows=fresh+other,status=status,fetched_at=local.isoformat())
+    verified=verified_day(candidate)
+    if verified!=day:
+        raise ValueError("Repaired snapshot did not pass listed ordinary identity and breadth gate")
+    if existing and day==existing:
+        # The official endpoint confirms the older last session (e.g. holiday).
+        # A verified existing baseline does not require a data-only commit.
+        return snapshot,False,"official_prior_confirmed"
+    return candidate,True,"repaired"
+
+def run_twse_preopen(allow_after_close=False):
+    from scripts import listed_autopilot as close
+    now=datetime.datetime.now(close.TZ)
+    if now.weekday()>=5 or not (datetime.time(8)<=now.time()<datetime.time(9) or (allow_after_close and datetime.time(14,30)<=now.time())):
+        print("TWSE preparation: outside window; no network request")
+        return
+    path=pathlib.Path("data/quotes.json")
+    snapshot=json.loads(path.read_text(encoding="utf-8"))
+    try:
+        ref=close.verify_live()
+        result,changed,reason=twse_preopen_repair(snapshot,ref,datetime.datetime.now(close.TZ),allow_after_close=allow_after_close)
+    except Exception as exc:
+        # Keep the previous snapshot and other venue data unchanged on failure.
+        print("TWSE preopen repair unavailable:",type(exc).__name__)
+        raise
+    if changed:
+        tmp=path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(result,ensure_ascii=False),encoding="utf-8")
+        tmp.replace(path)
+    print("TWSE preopen repair:",reason,"changed",changed)
+
 def main():
     path=pathlib.Path("data/quotes.json")
     old=json.loads(path.read_text(encoding="utf-8")).get("rows",[]) if path.exists() and path.stat().st_size else []
@@ -117,4 +186,9 @@ def main():
     tmp.write_text(json.dumps({"fetched_at":datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds"),"rows":rows,"status":status},ensure_ascii=False),encoding="utf-8")
     tmp.replace(path)
     print("Validated rows:",len(rows))
-if __name__=="__main__": main()
+if __name__=="__main__":
+    import sys
+    if sys.argv[1:]==["--twse-preopen"]: run_twse_preopen()
+    elif sys.argv[1:]==["--twse-prepare"]: run_twse_preopen(allow_after_close=True)
+    elif not sys.argv[1:]: main()
+    else: raise SystemExit("Unknown quote refresh arguments")

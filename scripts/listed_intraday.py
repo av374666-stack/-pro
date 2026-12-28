@@ -7,9 +7,12 @@ Overlapping trials are independent 100k research counterfactuals, not a portfoli
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import time
+import tempfile
 import urllib.error
+import urllib.request
 from collections import Counter
 from decimal import Decimal, ROUND_FLOOR
 from pathlib import Path
@@ -50,6 +53,8 @@ BATCH_POLICY_RULE = "prospective_opening_batch_v1"
 BATCH_MODES = ("full_first","split_first")
 BATCH_HISTORY = 12
 BATCH_MIN_WINDOWS = 3
+OPENING_RULE = "prospective_preopen_readiness_v1"
+OPENING_STATES = ("ready_liquidity","ready_fallback","blocked_baseline","blocked_identity")
 
 
 def session(now):
@@ -57,6 +62,11 @@ def session(now):
         raise ValueError("timezone required")
     local = now.astimezone(close.TZ)
     return local.weekday() < 5 and dt.time(9) <= local.time() <= dt.time(13,30)
+
+def preopen(now):
+    if now.tzinfo is None: raise ValueError("timezone required")
+    t=now.astimezone(close.TZ)
+    return t.weekday()<5 and dt.time(8,25)<=t.time()<dt.time(9)
 
 def liquidity_source(day):
     return "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date="+day.replace("-","")+"&type=ALLBUT0999&response=json"
@@ -157,6 +167,103 @@ def watch_for_session(snapshot, ref, now, old, minimum=close.MINIMUM_ROWS, *, li
     if old and "liquidity" not in old["watch"]:
         liquidity_archive=None
     return watch(snapshot,ref,now,minimum,legacy,liquidity_archive=liquidity_archive)
+
+def fetch_prior_opening_archive(day,market,*,root):
+    """One targeted official prior TWSE report; no other venue or live price."""
+    if market!="twse": raise ValueError("Only TWSE may be prepared")
+    date=day.strftime("%Y%m%d")
+    url=liquidity_source(day.isoformat())
+    req=urllib.request.Request(url,headers={"User-Agent":"ZhifuPro/3.0","Accept":"application/json"})
+    with urllib.request.urlopen(req,timeout=10) as response:
+        if response.geturl()!=url: raise ValueError("Unexpected prior report destination")
+        body=response.read(4_000_001)
+        if len(body)>4_000_000: raise ValueError("Prior report too large")
+    raw=json.loads(body)
+    if not isinstance(raw,dict) or raw.get("stat")!="OK" or raw.get("date")!=date or not isinstance(raw.get("tables"),list):
+        raise ValueError("Prior official report date not verified")
+    tables=[t for t in raw["tables"] if isinstance(t,dict) and isinstance(t.get("fields"),list) and
+            all(k in t["fields"] for k in ("證券代號","成交筆數","收盤價")) and isinstance(t.get("data"),list) and t["data"]]
+    if len(tables)!=1:raise ValueError("Prior official transaction table ambiguous")
+    target=root/"twse"/(date+".json")
+    target.parent.mkdir(parents=True,exist_ok=True)
+    target.write_bytes(close.canonical(dict(source=url,date=day.isoformat(),fetched_at=dt.datetime.now(dt.timezone.utc).isoformat(),tables=tables)))
+
+def prepare_opening(snapshot,ref,now,archive_dir=ARCHIVE_ROOT,*,minimum=close.MINIMUM_ROWS,archive_fetch=fetch_prior_opening_archive,clock=None):
+    """Readiness only; no MIS request, signal, trade or learning outcome.
+    If the exact prior official report is missing, fetch it to a temporary
+    directory, cross-check actual closes/transaction count coverage, and
+    publish only that validated dated TWSE archive without overwriting.
+    """
+    clock=clock or (lambda:dt.datetime.now(close.TZ))
+    if not preopen(now): return None
+    wl=watch(snapshot,ref,now,minimum) if ref is not None else None
+    if not wl:
+        return dict(status="blocked_identity" if ref is None else "blocked_baseline",watch=None,archive_repaired=False)
+    archived=archive_dir/(wl["baseline_day"].replace("-","")+".json")
+    raw=None; repaired=False
+    if archived.exists():
+        try:
+            if archived.stat().st_size<=4_000_000: raw=json.loads(archived.read_text(encoding="utf-8"))
+        except (OSError,ValueError): pass
+    else:
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                archive_fetch(close.date(wl["baseline_day"]),"twse",root=Path(tmp))
+                source=Path(tmp)/"twse"/archived.name
+                if source.stat().st_size<=4_000_000:
+                    raw=json.loads(source.read_text(encoding="utf-8"))
+                    observed=clock()
+                    candidate=watch(snapshot,ref,observed,minimum,liquidity_archive=raw)
+                    if preopen(observed) and candidate and "liquidity" in candidate:
+                        archived.parent.mkdir(parents=True,exist_ok=True)
+                        temp=archived.with_name("."+archived.name+".preopen.tmp")
+                        try:
+                            temp.write_bytes(close.canonical(raw))
+                            os.link(temp,archived)
+                            repaired=True
+                        except FileExistsError:
+                            # Concurrent verified historical archive wins; never replace.
+                            raw=json.loads(archived.read_text(encoding="utf-8")) if archived.stat().st_size<=4_000_000 else None
+                        finally:
+                            temp.unlink(missing_ok=True)
+                    else: raw=None
+        except (OSError,ValueError,urllib.error.URLError,TimeoutError) as exc:
+            print("Prior official liquidity preparation unavailable:",type(exc).__name__)
+            raw=None
+    observed=clock()
+    if not preopen(observed): return None
+    wl=watch(snapshot,ref,observed,minimum,liquidity_archive=raw)
+    if not wl: return dict(status="blocked_baseline",watch=None,archive_repaired=False)
+    return dict(status="ready_liquidity" if "liquidity" in wl else "ready_fallback",watch=wl,archive_repaired=repaired)
+
+def validate_opening_readiness(state,now):
+    r=state.get("opening_readiness")
+    if r is None: return None
+    keys={"rule","checked_at","status","baseline_day","watch_count","minimum","market_covered","market_universe","archive_repaired"}
+    if not isinstance(r,dict) or set(r)!=keys or r["rule"]!=OPENING_RULE or r["status"] not in OPENING_STATES or type(r["archive_repaired"]) is not bool:
+        raise ValueError("Invalid opening readiness")
+    stamp=close.timestamp(r["checked_at"])
+    if not preopen(stamp) or stamp>now: raise ValueError("Invalid preopen time")
+    n,m,c,u=(r[k] for k in ("watch_count","minimum","market_covered","market_universe"))
+    if not all(type(v) is int and v>=0 for v in (n,m,c,u)): raise ValueError("Invalid preopen counts")
+    if r["status"].startswith("ready"):
+        if not 1<=(stamp.astimezone(close.TZ).date()-close.date(r["baseline_day"])).days<=4 or not 1<=n<=MAX_WATCH or m!=(n*4+4)//5 or not 30<=c<=u or c*5<u*3 or (r["archive_repaired"] and r["status"]!="ready_liquidity"):
+            raise ValueError("Preopen baseline was not sufficient")
+    elif r["baseline_day"] is not None or any((n,m,c,u,r["archive_repaired"])):
+        raise ValueError("Blocked opening must not claim verified coverage")
+    return r
+
+def record_opening_readiness(state,prepared,now):
+    if not prepared or not preopen(now): return state,False
+    previous=state.get("opening_readiness")
+    if previous and now<=close.timestamp(previous["checked_at"]):return state,False
+    w=prepared["watch"]
+    record=dict(rule=OPENING_RULE,checked_at=now.isoformat(),status=prepared["status"],
+                baseline_day=w["baseline_day"] if w else None,watch_count=len(w["rows"]) if w else 0,minimum=min_marks(w) if w else 0,
+                market_covered=w["market_covered"] if w else 0,market_universe=w["market_universe"] if w else 0,archive_repaired=prepared["archive_repaired"])
+    result=dict(state,opening_readiness=record)
+    validate(result,now)
+    return result,True
 
 def min_marks(wl):
     n=len(wl["rows"])
@@ -614,6 +721,7 @@ def validate(state,now):
             previous=t
         prior_day=date
     validate_capture_checks(state,now)
+    validate_opening_readiness(state,now)
     return state
 
 def advance(state,snapshot,ref,payload,now,minimum=close.MINIMUM_ROWS,*,window=None,liquidity_archive=None):
@@ -682,8 +790,12 @@ def mobile_summary(state, now, release_sha):
     picks=last["plan"]["picks"] if last else []
     checks=state.get("capture_checks",[])
     last_check=checks[-1] if checks and (not last or close.timestamp(checks[-1]["checked_at"])>=close.timestamp(last["observed_at"])) else None
-    watch_rule=last_check["watch_rule"] if last_check else latest["watch"].get("selection_rule",RULE) if latest else None
-    watch_count=last_check["watch_count"] if last_check else len(latest["watch"]["rows"]) if latest else 0
+    opening=state.get("opening_readiness")
+    if opening and any(close.timestamp(opening["checked_at"])<=close.timestamp(t) for t in
+                       (last["observed_at"] if last else None,last_check["checked_at"] if last_check else None) if t):
+        opening=None
+    watch_rule=WATCH_RULE_V2 if opening and opening["watch_count"] else None if opening else last_check["watch_rule"] if last_check else latest["watch"].get("selection_rule",RULE) if latest else None
+    watch_count=opening["watch_count"] if opening else last_check["watch_count"] if last_check else len(latest["watch"]["rows"]) if latest else 0
     next_batch=dict(watch_rule=watch_rule,watch_count=watch_count,policy=batch_policy(checks,watch_rule,watch_count)) if watch_count else None
     return {"schema_version":1,"scope":SCOPE,"rule":RULE,"release_sha":release_sha,
             "generated_at":now.astimezone(close.TZ).isoformat(),"source":mis.SOURCE,"ledger_sha256":close.digest(state),
@@ -698,7 +810,7 @@ def mobile_summary(state, now, release_sha):
             "watch_eligible_count":latest["watch"].get("eligible_count") if latest else None,
             "watch_liquidity":({k:latest["watch"]["liquidity"][k] for k in ("rule","report_day","matched_count")}
                                if latest and "liquidity" in latest["watch"] else None),
-            "latest_capture_check":last_check,"next_capture_policy":next_batch,
+            "latest_capture_check":last_check,"next_capture_policy":next_batch,"opening_readiness":opening,
             "plan_state":last["plan"]["state"] if last else "waiting_first_observation",
             "pick_codes":picks,"previous_picks":frames[-2]["plan"]["picks"] if len(frames)>1 else None,
             "completed_proxy_trials":base["completed_proxy_trials"],"last_proxy_pnl":base["last_proxy_pnl"],
@@ -842,6 +954,7 @@ def main():
     p.add_argument("--ledger",type=Path,default=Path("data/listed-intraday.json"))
     p.add_argument("--snapshot",type=Path,default=Path("data/quotes.json"))
     p.add_argument("--summary",type=Path)
+    p.add_argument("--preopen",action="store_true")
     p.add_argument("--release-sha")
     args=p.parse_args()
     if bool(args.summary)!=bool(args.release_sha):
@@ -853,6 +966,24 @@ def main():
         result=mobile_summary(state,now,args.release_sha)
         args.summary.write_bytes(close.canonical(result))
         print(json.dumps(result,ensure_ascii=False))
+        return
+    if args.preopen and preopen(now):
+        try: ref=close.verify_live()
+        except (OSError,ValueError,urllib.error.URLError,TimeoutError) as exc:
+            print("Preopen listed identity unavailable:",type(exc).__name__)
+            ref=None
+        try:
+            snapshot=json.loads(args.snapshot.read_text())
+            prepared=prepare_opening(snapshot,ref,dt.datetime.now(close.TZ))
+        except (OSError,ValueError,urllib.error.URLError,TimeoutError) as exc:
+            print("Preopen verified baseline unavailable:",type(exc).__name__)
+            prepared=dict(status="blocked_baseline" if ref else "blocked_identity",watch=None,archive_repaired=False)
+        now=dt.datetime.now(close.TZ)
+        state,changed=record_opening_readiness(state,prepared,now)
+        if changed:
+            temp=args.ledger.with_suffix(".tmp")
+            temp.write_bytes(close.canonical(state));temp.replace(args.ledger)
+        print("TWSE preopen readiness:",json.dumps(state.get("opening_readiness"),ensure_ascii=False))
         return
     if not session(now):
         print("TWSE intraday: outside regular observation window; no new observation")

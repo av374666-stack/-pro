@@ -633,9 +633,21 @@ function dailyIntradayEvidence(d,release,now){
    if(!d.observed_sessions||check.frame_at!==d.last_observed_at||checkDay!==d.last_day||Date.parse(check.checked_at)-Date.parse(check.frame_at)>60000||!n(check.fresh_count)||check.fresh_count!==d.marks_count||check.fresh_count<1||check.fresh_count>count)return null;
   }else if(check.frame_at!==null||(check.outcome==='no_fresh_window_marks'?check.fresh_count!==0:check.fresh_count!==null))return null;
  }
+ const readiness=d.opening_readiness;
+ if(readiness!=null){
+  const keys=['rule','checked_at','status','baseline_day','watch_count','minimum','market_covered','market_universe','archive_repaired'];
+  if(typeof readiness!=='object'||Array.isArray(readiness)||Object.keys(readiness).length!==keys.length||!keys.every(k=>Object.hasOwn(readiness,k))||readiness.rule!=='prospective_preopen_readiness_v1'||!stamp(readiness.checked_at)||Date.parse(readiness.checked_at)>Math.min(now+60000,Date.parse(d.generated_at))||!['ready_liquidity','ready_fallback','blocked_baseline','blocked_identity'].includes(readiness.status)||typeof readiness.archive_repaired!=='boolean')return null;
+  const t=localDay(readiness.checked_at),weekday=new Date(t+'T00:00:00Z').getUTCDay(),tod=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(readiness.checked_at));
+  if(weekday===0||weekday===6||tod<'08:25:00'||tod>='09:00:00'||(check&&Date.parse(readiness.checked_at)<=Date.parse(check.checked_at))||(d.last_observed_at&&Date.parse(readiness.checked_at)<=Date.parse(d.last_observed_at)))return null;
+  const w=readiness.watch_count,m=readiness.minimum,c=readiness.market_covered,u=readiness.market_universe;
+  if(![w,m,c,u].every(n))return null;
+  if(readiness.status.startsWith('ready')){
+   if(!day(readiness.baseline_day)||!(readiness.baseline_day<t)||Date.parse(t)-Date.parse(readiness.baseline_day)>4*86400000||w<1||w>20||m!==Math.ceil(w*.8)||c<30||c>u||c*5<u*3||(readiness.archive_repaired&&readiness.status!=='ready_liquidity'))return null;
+  }else if(readiness.baseline_day!==null||w||m||c||u||readiness.archive_repaired)return null;
+ }
  const openingNext=d.next_capture_policy;
  if(openingNext!==undefined){
-  const expectedCount=check?check.watch_count:d.watch_count,expectedRule=check?check.watch_rule:d.watch_selection_rule;
+  const expectedCount=readiness?readiness.watch_count:check?check.watch_count:d.watch_count,expectedRule=readiness?(expectedCount?'prior_close_diverse_watch_v2':null):check?check.watch_rule:d.watch_selection_rule;
   if(!expectedCount){if(openingNext!==null)return null;}
   else if(!openingNext||Object.keys(openingNext).length!==3||openingNext.watch_count!==expectedCount||openingNext.watch_rule!==expectedRule||!validBatch(openingNext.policy,expectedCount))return null;
  }
@@ -652,6 +664,11 @@ function dailyIntradayEvidence(d,release,now){
 function dailyIntradayBrief(d){
  const fmt=x=>new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(x));
  const plan={research_plan:'已記錄虛擬研究計畫',observe_risk_or_no_candidate:'無合格候選・觀望',observe_policy_paused:'策略暫停・只觀察'};
+ const ready=d.opening_readiness;
+ if(ready){
+  const label={ready_liquidity:'前日活躍名單已準備',ready_fallback:'基準已準備・流動性備援未核驗',blocked_baseline:'收盤基準未核驗・觀望',blocked_identity:'上市身分未核驗・觀望'}[ready.status];
+  return '開盤前 '+fmt(ready.checked_at)+'｜'+label+(ready.watch_count?'｜'+ready.watch_count+' 檔（門檻 '+ready.minimum+'）':'')+'｜等待實際盤中觀察';
+ }
  const c=d.latest_capture_check;
  if(c){
   const coverage=c.fresh_count===null?'覆蓋未核驗':c.fresh_count+'／'+c.watch_count+' 檔';
@@ -854,6 +871,13 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
   intradayPanel.replaceChildren();intradayPanel.dataset.status='verified-intraday-only';
   const state={waiting_first_observation:'等待首筆有效盤中觀察',research_plan:'已記錄虛擬研究計畫',observe_incomplete:'資料不足・觀望',observe_risk_or_no_candidate:'風險或無合格候選・觀望',observe_policy_paused:'策略暫停・只觀察'}[d.plan_state];
   intradayBrief.textContent=dailyIntradayBrief(d);
+  const ready=d.opening_readiness;
+  if(ready){
+   add('strong','開盤前準備核驗',intradayPanel);
+   add('p',dailyIntradayBrief(d),intradayPanel);
+   if(ready.baseline_day)add('p','前次官方收盤 '+ready.baseline_day+'｜核驗 '+ready.market_covered+'／'+ready.market_universe+' 檔'+(ready.archive_repaired?'｜已補取並核驗前日成交筆數':'（非即時行情）'),intradayPanel);
+   add('p','準備完成不代表已取得盤中成交，不會提前產生買賣訊號。',intradayPanel).className='daily-note';
+  }
   const check=d.latest_capture_check;
   if(check){
    add('strong','最近實際擷取檢查',intradayPanel);
