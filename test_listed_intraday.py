@@ -639,6 +639,36 @@ class Intraday(unittest.TestCase):
         self.assertTrue(set(codes[:3]).isdisjoint(frame["marks"]))
         self.assertLessEqual(diag[-1]["elapsed_seconds"],i.WINDOW_MAX_SECONDS)
         self.assertEqual(frame["plan"]["picks"],[])
+        self.assertEqual(diag[-1]["distinct_receipt_marks"],16)
+        self.assertEqual(diag[-1]["expired_or_conflicted_at_decision"],3)
+
+    def test_slow_success_does_not_double_wait_or_expire_valid_receipts(self):
+        # Synthetic (not a live observation): two slow six-second responses.
+        # The first has valid, already 52s-old trade timestamps. Waiting five
+        # more seconds after success would lose them before the second receipt.
+        at=[self.now]; calls=[]; waits=[]
+        def fetch(channels):
+            calls.append((at[0],channels))
+            at[0]+=dt.timedelta(seconds=6)
+            q=self.quotes(at[0],102,offset=52 if len(calls)==1 else 1)
+            q["rows"]=[r for r in q["rows"] if "tse_"+r["code"]+".tw" in channels][:8]
+            return q
+        def sleep(seconds):
+            waits.append(seconds);at[0]+=dt.timedelta(seconds=seconds)
+        s,ok,diag=i.capture_bounded_window(i.empty(),self.snap,self.ref,self.wl,
+            clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
+        self.assertTrue(ok)
+        self.assertEqual(len(calls),2)
+        self.assertEqual((calls[1][0]-calls[0][0]).total_seconds(),6)
+        self.assertEqual(waits,[])
+        self.assertEqual(diag[-1]["window_marks"],16)
+        self.assertEqual(diag[-1]["distinct_receipt_marks"],16)
+        self.assertEqual(diag[-1]["expired_or_conflicted_at_decision"],0)
+        self.assertEqual(diag[-1]["elapsed_seconds"],12)
+        frame=s["sessions"][0]["frames"][0]
+        self.assertEqual(frame["plan"]["state"],"research_plan")
+        self.assertEqual(i.report(s,at[0])["completed_proxy_trials"],0)
+        self.assertFalse(i.report(s,at[0])["real_orders"])
 
     def test_window_conflicting_trade_and_strict_receipt_replay(self):
         now=self.now
@@ -719,6 +749,99 @@ class Intraday(unittest.TestCase):
         self.assertEqual(diag[0]["state"],"transport_unavailable")
         self.assertEqual(diag[1]["batch_mode"],"rotating_subset")
         self.assertEqual(diag[1]["request_elapsed_seconds"],1)
+
+    def test_slow_transport_recovery_preserves_started_spacing_and_full_gate(self):
+        # Synthetic replay of the 12/29 three-timeout shape: no market data.
+        # Timeouts consume the pacing interval; two recovered independent
+        # eight-symbol replies can still achieve the full 16/20 threshold.
+        at=[self.now]; calls=[]; waits=[]
+        def fetch(channels):
+            calls.append((at[0],channels))
+            if len(calls)<=3:
+                at[0]+=dt.timedelta(seconds=8)
+                raise TimeoutError("fixture")
+            at[0]+=dt.timedelta(seconds=1)
+            q=self.quotes(at[0],102)
+            q["rows"]=[r for r in q["rows"] if "tse_"+r["code"]+".tw" in channels]
+            return q
+        def sleep(seconds):
+            waits.append(seconds);at[0]+=dt.timedelta(seconds=seconds)
+        s,ok,diag=i.capture_bounded_window(i.empty(),self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
+        self.assertTrue(ok)
+        self.assertEqual([len(channel) for _,channel in calls],[20,10,8,8,8])
+        self.assertTrue(set(calls[-2][1]).isdisjoint(calls[-1][1]))
+        self.assertTrue(all((b[0]-a[0]).total_seconds()>=5 for a,b in zip(calls,calls[1:])))
+        self.assertEqual(waits,[4])
+        self.assertEqual([d["transport_reason"] for d in diag[:3]],["timeout"]*3)
+        self.assertEqual(diag[-1]["window_marks"],16)
+        self.assertLessEqual(diag[-1]["elapsed_seconds"],40)
+        frame=s["sessions"][0]["frames"][0]
+        self.assertEqual(len(frame["marks"]),16)
+        self.assertEqual(frame["plan"]["state"],"research_plan")
+        self.assertFalse(i.report(s,at[0])["real_orders"])
+        self.assertEqual(i.report(s,at[0])["completed_proxy_trials"],0)
+
+    def test_source_denial_and_retry_after_stop_without_more_requests(self):
+        import urllib.error
+        for status,headers,reason in ((429,{},"rate_limited"),(403,{},"source_refused"),
+                                      (401,{},"source_refused"),(503,{"Retry-After":"60"},"server_directed_wait")):
+            at=[self.now];requests=[];wait=MagicMock()
+            def fetch(channels):
+                requests.append(channels);at[0]+=dt.timedelta(seconds=1)
+                raise urllib.error.HTTPError(mis.SOURCE,status,"fixture",headers,None)
+            s,ok,diag=i.capture_bounded_window(i.empty(),self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=wait,minimum=30)
+            self.assertFalse(ok);self.assertEqual(s,i.empty())
+            self.assertEqual(len(requests),1);wait.assert_not_called()
+            self.assertEqual(diag[0]["transport_reason"],reason)
+            self.assertTrue(diag[0]["transport_stop"])
+            self.assertEqual(diag[-1]["state"],"no_fresh_window_marks")
+            check,changed=i.record_capture_check(s,self.wl,diag,ok,at[0])
+            self.assertTrue(changed);self.assertEqual(check["capture_checks"][-1]["transport_failures"],1)
+            self.assertEqual(check["sessions"],[])
+
+    def test_fast_transport_failure_still_paces_request_starts(self):
+        at=[self.now];calls=[];waits=[]
+        def fetch(channels):
+            calls.append(at[0]);at[0]+=dt.timedelta(seconds=1)
+            raise TimeoutError("fixture")
+        def wait(seconds):
+            waits.append(seconds);at[0]+=dt.timedelta(seconds=seconds)
+        s,ok,diag=i.capture_bounded_window(i.empty(),self.snap,self.ref,self.wl,clock=lambda:at[0],fetch=fetch,sleep=wait,minimum=30)
+        self.assertFalse(ok);self.assertEqual(s,i.empty())
+        self.assertEqual(len(calls),5);self.assertEqual(waits,[4]*4)
+        self.assertGreaterEqual(min((b-a).total_seconds() for a,b in zip(calls,calls[1:])),5)
+        self.assertEqual(diag[-1]["window_marks"],0)
+
+    def test_bounded_burst_identity_cache_never_caches_quotes_or_uses_old_day(self):
+        import copy
+        at=[self.now]; calls=[]
+        def fetch():
+            calls.append(at[0])
+            ref=copy.deepcopy(self.ref);ref["retrieved_at"]=at[0].isoformat()
+            return ref
+        cache=i.BurstIdentityReference(clock=lambda:at[0],fetch=fetch,minimum=30)
+        first=cache.get();self.assertEqual(len(calls),1)
+        at[0]+=dt.timedelta(seconds=75)
+        self.assertIs(cache.get(),first);self.assertEqual(len(calls),1)
+        at[0]=self.now+dt.timedelta(seconds=i.BURST_IDENTITY_MAX_AGE+1)
+        second=cache.get();self.assertIsNot(second,first);self.assertEqual(len(calls),2)
+        at[0]+=dt.timedelta(days=1)
+        self.assertIsNot(cache.get(),second);self.assertEqual(len(calls),3)
+        at[0]-=dt.timedelta(seconds=1)
+        with self.assertRaisesRegex(ValueError,"clock rollback"): cache.get()
+        self.assertEqual(len(calls),3)
+
+    def test_identity_cache_revalidates_and_rejects_stale_initial_fetch(self):
+        import copy
+        at=[self.now]; ref=copy.deepcopy(self.ref)
+        cache=i.BurstIdentityReference(clock=lambda:at[0],fetch=lambda:ref,minimum=30)
+        cache.get()
+        ref["scope"]="invalid"
+        with self.assertRaises(ValueError): cache.get()
+        old=copy.deepcopy(self.ref)
+        old["retrieved_at"]=(self.now-dt.timedelta(seconds=i.BURST_IDENTITY_MAX_AGE+1)).isoformat()
+        with self.assertRaisesRegex(ValueError,"not freshly retrieved"):
+            i.BurstIdentityReference(clock=lambda:self.now,fetch=lambda:old,minimum=30).get()
 
     def test_quote_short_timeout_preserves_destination_gate(self):
         q=MagicMock()
