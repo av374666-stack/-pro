@@ -866,13 +866,32 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
   if(d.paired_trials)add('p','最近完整對照平均估算損益：溫和 '+d.policy.mean_proxy_pnl.moderate.toLocaleString('zh-TW')+' 元｜強勢 '+d.policy.mean_proxy_pnl.momentum.toLocaleString('zh-TW')+' 元',autoPanel);
   add('p','每組獨立虛擬資金10萬元、最多投入5萬元；後續收盤代理估算含手續費、稅及滑價，未核驗權息、可成交性。不是實際投資組合報酬，不動用持股、不自動下單。',autoPanel).className='daily-note';
  }).catch(()=>{if(!root.isConnected)return;autoPanel.replaceChildren();autoPanel.dataset.status='unavailable';add('p','自主虛擬紀錄尚未核驗；不顯示結果。',autoPanel)});
- fetch('./data/listed-intraday-status.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(raw=>{
-  if(!root.isConnected)return;
-  const d=dailyIntradayEvidence(raw,document.querySelector('meta[name="release-sha"]')?.content||'',Date.now());
+ // Refresh only published, release-bound research evidence, not live quotes.
+ // Never reload the page or change inputs/holdings while a user is working.
+ let intradayRefreshBusy=false,intradayRefreshDisposed=false;
+ async function refreshIntradayEvidence(){
+  if(intradayRefreshBusy||intradayRefreshDisposed||document.hidden||!root.isConnected)return;
+  intradayRefreshBusy=true;
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+  let differentRelease=false;
+  try{
+  const response=await fetch('./data/listed-intraday-status.json',{cache:'no-store',signal:controller.signal});
+  if(!response.ok)throw Error('unavailable');
+  const raw=await response.json();
+  if(intradayRefreshDisposed||!root.isConnected||document.hidden)return;
+  const release=document.querySelector('meta[name="release-sha"]')?.content||'';
+  differentRelease=/^[0-9a-f]{40}$/.test(raw?.release_sha||'')&&/^[0-9a-f]{40}$/.test(release)&&raw.release_sha!==release;
+  const checkedAt=Date.now(),d=dailyIntradayEvidence(raw,release,checkedAt);
   if(!d)throw Error('invalid');
   intradayPanel.replaceChildren();intradayPanel.dataset.status='verified-intraday-only';
   const state={waiting_first_observation:'等待首筆有效盤中觀察',research_plan:'已記錄虛擬研究計畫',observe_incomplete:'資料不足・觀望',observe_risk_or_no_candidate:'風險或無合格候選・觀望',observe_policy_paused:'策略暫停・只觀察'}[d.plan_state];
-  intradayBrief.textContent=dailyIntradayBrief(d);
+  const lastCheck=d.latest_capture_check?.checked_at||d.last_observed_at;
+  const clock=dailyIntradaySession(checkedAt);
+  const gap=lastCheck?Math.max(0,Math.floor((checkedAt-Date.parse(lastCheck))/60000)):null;
+  const previousDay=lastCheck&&dailyIntradaySession(Date.parse(lastCheck))?.day!==clock?.day;
+  const lag=clock?.open?(previousDay||gap===null?'｜今日盤中尚無紀錄':gap>0?'｜距觀測 '+gap+' 分鐘':''):'｜非交易時段';
+  intradayBrief.textContent=dailyIntradayBrief(d)+lag;
+  intradayBrief.title='手機每60秒重讀已發布研究紀錄，不等於即時成交行情';
   const ready=d.opening_readiness;
   if(ready){
    add('strong','開盤前準備核驗',intradayPanel);
@@ -933,8 +952,20 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
   }else add('p','尚無完成分批對照，不顯示假損益',intradayPanel);
   add('p','研究每檔上限1萬元；雙批各5千元，依未來四筆獨立同日報價模擬，與單批同額比較。不代表實際成交。',intradayPanel).className='daily-note';
   add('p',d.completed_proxy_trials?'最近完成試驗成本後代理損益 '+d.last_proxy_pnl.toLocaleString('zh-TW')+' 元':'尚無完成試驗，不顯示損益',intradayPanel);
+  add('p','手機前景每60秒及返回前景時重讀已發布紀錄；最近核驗 '+new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(checkedAt))+'。重讀並不代表行情來源已更新。',intradayPanel).className='daily-note';
   add('p','每組獨立虛擬研究資金10萬元、最多5檔；盤中每30分鐘嘗試觀察，更新可能延遲。不是即時訊號或實際績效，不動用持股、不自動下單。',intradayPanel).className='daily-note';
- }).catch(()=>{if(!root.isConnected)return;intradayPanel.replaceChildren();intradayPanel.dataset.status='unavailable';intradayBrief.textContent='盤中｜尚未核驗・觀望';add('p','盤中紀錄尚未核驗；不顯示結果。',intradayPanel)});
+  }catch(e){
+   if(intradayRefreshDisposed||!root.isConnected||document.hidden)return;
+   intradayPanel.replaceChildren();intradayPanel.dataset.status='unavailable';
+   intradayBrief.textContent='盤中｜尚未核驗・觀望'+(differentRelease?'｜資料版本不一致':'');
+   add('p',differentRelease?'資料版本不一致，請在完成輸入後重新開啟頁面核驗；不顯示未核驗結果。':'盤中紀錄尚未核驗；不顯示結果。',intradayPanel);
+  }finally{clearTimeout(timeout);intradayRefreshBusy=false;}
+ }
+ const intradayRefreshTimer=setInterval(refreshIntradayEvidence,60000);
+ const intradayVisibility=()=>{if(!document.hidden)refreshIntradayEvidence()};
+ document.addEventListener('visibilitychange',intradayVisibility);
+ function disposeIntradayRefresh(){intradayRefreshDisposed=true;clearInterval(intradayRefreshTimer);document.removeEventListener('visibilitychange',intradayVisibility)}
+ refreshIntradayEvidence();
  fetch('./data/listed-forecast-research.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(raw=>{
   if(!root.isConnected)return;
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -1048,7 +1079,7 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
  const liveObserver=new MutationObserver(()=>{if(!root.isConnected)disposeLive()});liveObserver.observe(p,{childList:true});
  function paperStorageChanged(event){if(!root.isConnected||event.key!==paperKey&&event.key!==null||localStorage.getItem(paperKey)===paperRaw)return;paperError='虛擬帳本已在其他頁面更新，請重新開啟';paper=null;renderPaper();stopLive('帳本已變更；請重新開啟分析頁');}
  window.addEventListener('storage',paperStorageChanged);
- function disposeLive(){if(liveDisposed)return;liveDisposed=true;stopLive();clearInterval(liveTimer);window.removeEventListener('storage',paperStorageChanged);liveObserver.disconnect();document.removeEventListener('visibilitychange',liveVisibility);window.removeEventListener('pagehide',livePageHide)}
+ function disposeLive(){if(liveDisposed)return;liveDisposed=true;disposeIntradayRefresh();stopLive();clearInterval(liveTimer);window.removeEventListener('storage',paperStorageChanged);liveObserver.disconnect();document.removeEventListener('visibilitychange',liveVisibility);window.removeEventListener('pagehide',livePageHide)}
  function livePageHide(e){if(e.persisted)stopLive('頁面已暫停；重新連接需輸入本人金鑰');else disposeLive()}
  document.addEventListener('visibilitychange',liveVisibility);window.addEventListener('pagehide',livePageHide);
  const ledgerKey='daily-execution-ledger-v1';let trades=[],ledgerOK=true;try{trades=JSON.parse(localStorage.getItem(ledgerKey)||'[]');dailyLedger(trades)}catch(e){ledgerOK=false;trades=[]}

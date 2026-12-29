@@ -157,6 +157,7 @@ def scenario(browser, case):
         return r.fulfill(status=404,body="fixture intentionally unavailable")
     context.route("**/*",route)
     page=context.new_page()
+    if case=="intraday-valid":page.clock.install()
     page.goto(ORIGIN+"/",wait_until="domcontentloaded")
     page.get_by_text("一鍵智慧投資",exact=True).first.click(timeout=15000)
     if case.startswith("intraday-preopen-"):
@@ -475,6 +476,24 @@ def scenario(browser, case):
         else:
             expect(panel).to_have_attribute("data-status","unavailable")
             expect(panel).not_to_contain_text("-200 元")
+        if case=="intraday-valid":
+            # The same open page refreshes on foreground return and on its
+            # 60-second timer; mismatched release evidence stays fail-closed.
+            old_cash=money.input_value()
+            count=requested.count("listed-intraday-status.json")
+            data["listed-intraday-status.json"]["release_sha"]="b"*40
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            expect(brief).to_contain_text("資料版本不一致")
+            expect(panel).to_have_attribute("data-status","unavailable")
+            expect(panel).not_to_contain_text("-200 元")
+            assert requested.count("listed-intraday-status.json")>count
+            count=requested.count("listed-intraday-status.json")
+            data["listed-intraday-status.json"]["release_sha"]="a"*40
+            page.clock.fast_forward(61000)
+            expect(panel).to_have_attribute("data-status","verified-intraday-only")
+            expect(panel).to_contain_text("手機前景每60秒")
+            assert requested.count("listed-intraday-status.json")>count
+            assert money.input_value()==old_cash
     assert "listed-fundamentals.json" in requested
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile body overflows viewport"
     assert page.evaluate("JSON.parse(localStorage.getItem('zhifuHoldings'))")==fixture_holdings, "personal holdings fixture modified"
