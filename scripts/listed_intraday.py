@@ -47,6 +47,8 @@ WINDOW_RETRY_SECONDS = 5
 WINDOW_REQUEST_RESERVE = 8
 WINDOW_FETCH_TIMEOUT = 6
 WINDOW_FALLBACK_BATCH = 10
+WINDOW_TRANSPORT_BATCH = 8  # Two successful sub-batches can still satisfy 16/20.
+BURST_IDENTITY_MAX_AGE = 300  # Identity only; never quote prices or timestamps.
 SESSION_BURST_ATTEMPTS = 3
 SESSION_BURST_GAP_SECONDS = 75
 CHECK_RULE = "prospective_capture_health_v1"
@@ -915,6 +917,7 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
     window={"rule":WINDOW_RULE,"source":mis.SOURCE,"started_at":start.isoformat(),"attempts":[]}
     opening=batch_policy(state.get("capture_checks",[]),wl.get("selection_rule",RULE),len(wl["rows"]))
     requested_counts=Counter()
+    fallback_batch=WINDOW_FALLBACK_BATCH
     for attempt in range(1,WINDOW_MAX_ATTEMPTS+1):
         before=clock()
         if not session(before) or not 0<=(before-start).total_seconds()<=WINDOW_MAX_SECONDS-WINDOW_REQUEST_RESERVE:
@@ -931,20 +934,34 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
         # or stale response does not starve the other identities, and no
         # separate source or relaxed freshness is introduced.
         if attempt>1 or opening["mode"]=="split_first":
-            requested=sorted(requested,key=lambda k:(requested_counts[k],k))[:WINDOW_FALLBACK_BATCH]
+            requested=sorted(requested,key=lambda k:(requested_counts[k],k))[:fallback_batch]
         requested_counts.update(requested)
         entry={"attempt":attempt,"requested":len(requested),"min_marks":min_marks(wl),"batch_mode":"full" if attempt==1 and opening["mode"]=="full_first" else "rotating_subset"}
         if attempt==1:
             entry["opening_policy"]=opening
         try:
             payload=fetch(["tse_"+k+".tw" for k in requested])
-        except (urllib.error.URLError,TimeoutError):
-            entry["state"]="transport_unavailable"
+        except urllib.error.HTTPError as exc:
+            # Do not retry an explicit refusal/rate limit or a server-directed
+            # wait within this burst. Keep the existing ledger reason stable.
+            # Log only a fixed reason, not URL, headers, or response content.
+            directed_wait=bool(exc.headers and exc.headers.get("Retry-After"))
+            stop=exc.code in (401,403,429) or 300<=exc.code<400 or directed_wait
+            entry.update(state="transport_unavailable",
+                         transport_reason="rate_limited" if exc.code==429 else
+                         "source_refused" if exc.code in (401,403) or 300<=exc.code<400 else
+                         "server_directed_wait" if directed_wait else "http_error",
+                         transport_stop=stop)
+        except (urllib.error.URLError,TimeoutError,ConnectionError) as exc:
+            reason=getattr(exc,"reason",exc)
+            entry.update(state="transport_unavailable",
+                         transport_reason="timeout" if isinstance(reason,TimeoutError) else "connection_unavailable",
+                         transport_stop=False)
         except json.JSONDecodeError:
             entry["state"]="invalid_json"
         else:
             now=clock()
-            if not session(now) or not 0<=(now-start).total_seconds()<=WINDOW_MAX_SECONDS:
+            if now<before or not session(now) or not 0<=(now-start).total_seconds()<=WINDOW_MAX_SECONDS:
                 entry["state"]="window_expired"
                 diagnostics.append(entry)
                 return state,False,diagnostics
@@ -964,11 +981,22 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
         now=clock()
         entry["request_elapsed_seconds"]=round((now-before).total_seconds(),3)
         diagnostics.append(entry)
-        if not session(now) or not 0<=(now-start).total_seconds()<=WINDOW_MAX_SECONDS:
+        if now<before or not session(now) or not 0<=(now-start).total_seconds()<=WINDOW_MAX_SECONDS:
             return state,False,diagnostics+[{"state":"window_expired"}]
-        if len(window_marks(window,wl,now,previous))>=min_marks(wl) or attempt==WINDOW_MAX_ATTEMPTS or (now-start).total_seconds()+WINDOW_RETRY_SECONDS>WINDOW_MAX_SECONDS-WINDOW_REQUEST_RESERVE:
+        if entry.get("transport_stop"):
             break
-        sleep(WINDOW_RETRY_SECONDS)
+        # A timeout already spent part (or all) of the normal request spacing.
+        # Do not add a second idle delay. Request starts remain at least five
+        # seconds apart, with unchanged hard request count and 40s deadline.
+        delay=WINDOW_RETRY_SECONDS
+        if entry["state"]=="transport_unavailable":
+            delay=max(0,WINDOW_RETRY_SECONDS-(now-before).total_seconds())
+            if len(requested)<=WINDOW_FALLBACK_BATCH:
+                fallback_batch=WINDOW_TRANSPORT_BATCH
+        if len(window_marks(window,wl,now,previous))>=min_marks(wl) or attempt==WINDOW_MAX_ATTEMPTS or (now-start).total_seconds()+delay>WINDOW_MAX_SECONDS-WINDOW_REQUEST_RESERVE:
+            break
+        if delay:
+            sleep(delay)
     decision=clock()
     if not session(decision) or not 0<=(decision-start).total_seconds()<=WINDOW_MAX_SECONDS:
         return state,False,diagnostics+[{"state":"window_expired"}]
@@ -1012,7 +1040,40 @@ def run_session_burst(observe, *, clock=lambda:dt.datetime.now(close.TZ), sleep=
     return count
 
 
-def run_once(args):
+class BurstIdentityReference:
+    """In-memory, bounded same-day identity reuse; no market price reuse.
+
+    Every independent observation still loads the ledger and close snapshot,
+    validates official identity, and makes new live quote requests. A fresh
+    identity request is required at the start of each process or after expiry.
+    """
+    def __init__(self, *, clock=None, fetch=None, minimum=close.MINIMUM_ROWS):
+        self.clock=clock or (lambda:dt.datetime.now(close.TZ))
+        self.fetch=fetch or close.verify_live
+        self.minimum=minimum
+        self.reference=None
+
+    def get(self):
+        now=self.clock()
+        if self.reference is not None:
+            retrieved=close.timestamp(self.reference["retrieved_at"])
+            age=(now-retrieved).total_seconds()
+            if age<0:
+                raise ValueError("Burst identity clock rollback")
+            if retrieved.astimezone(close.TZ).date()==now.astimezone(close.TZ).date() and age<=BURST_IDENTITY_MAX_AGE:
+                close.reference_rows(self.reference,now,self.minimum)
+                print("TWSE burst: reuse validated identity only; age seconds",round(age,3))
+                return self.reference
+        ref=self.fetch()
+        observed=self.clock()
+        close.reference_rows(ref,observed,self.minimum)
+        if not 0<=(observed-close.timestamp(ref["retrieved_at"])).total_seconds()<=BURST_IDENTITY_MAX_AGE:
+            raise ValueError("Burst identity not freshly retrieved")
+        self.reference=ref
+        return ref
+
+
+def run_once(args, *, identity=None):
     now=dt.datetime.now(close.TZ)
     state=json.loads(args.ledger.read_text()) if args.ledger.exists() else empty()
     validate(state,now)
@@ -1045,7 +1106,7 @@ def run_once(args):
     if state["sessions"] and state["sessions"][-1]["day"]==now.date().isoformat() and len(state["sessions"][-1]["frames"])>=MAX_FRAMES:
         print("TWSE intraday: existing daily observation capacity reached; no additional requests")
         return False
-    ref=close.verify_live()
+    ref=identity.get() if identity is not None else close.verify_live()
     snapshot=json.loads(args.snapshot.read_text())
     now=dt.datetime.now(close.TZ)
     old=state["sessions"][-1] if state["sessions"] and state["sessions"][-1]["day"]==now.date().isoformat() else None
@@ -1073,6 +1134,9 @@ def run_once(args):
         temp.write_bytes(close.canonical(state)); temp.replace(args.ledger)
     print("TWSE intraday capture:",changed,json.dumps(report(state,now),ensure_ascii=False))
     print("TWSE acquisition check recorded:",check_changed)
+    if any(d.get("transport_stop") is True for d in diagnostics):
+        print("TWSE burst stopped after explicit source refusal or directed wait; no further requests this invocation")
+        return False
     # Optional independent source capability test, isolated from every ledger,
     # suggested action and simulated fill. No cross-source coverage arithmetic.
     # A completed sufficient MIS window needs no additional provider requests.
@@ -1094,7 +1158,8 @@ def main():
     if args.session_burst and args.summary:
         p.error("session burst cannot generate a release summary")
     if args.session_burst:
-        count=run_session_burst(lambda:run_once(args))
+        identity=BurstIdentityReference()
+        count=run_session_burst(lambda:run_once(args,identity=identity))
         print("TWSE independent observation invocations:",count)
     else:
         run_once(args)
