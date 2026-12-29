@@ -12061,7 +12061,7 @@
   "status": {
     "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL": {
       "ok": true,
-      "records": 15,
+      "records": 12,
       "keys": [
         "Date",
         "Code",
@@ -12109,31 +12109,8 @@
       ]
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily": {
-      "ok": true,
-      "records": 2,
-      "keys": [
-        "Date",
-        "SecuritiesCompanyCode",
-        "CompanyName",
-        "ClosePriceBeforeExRightsDiviend",
-        "ExRightsDiviendQuote",
-        "StockDividend",
-        "CashDividend",
-        "StockDividendPlusCashDividend",
-        "ExRightsDiviend",
-        "LimitUp",
-        "LimitDown",
-        "OpeningReferencePrice",
-        "DividendDeductedQuote",
-        "CashDivdend",
-        "StockDivdendThousandShares",
-        "CashCapitalIncreaseShares",
-        "SubscriptionPricePerShare",
-        "AllocatedForPublicUnderwriting",
-        "SubscribedByEmployees",
-        "SubscribedByExistingShareholders",
-        "SubscribedProRataThousandShares"
-      ]
+      "ok": false,
+      "error": "HTTP Error 525: <none>"
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost": {
       "ok": true,
@@ -12180,5 +12157,5 @@
       "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-28T11:03:53.530683+00:00"
+  "updated": "2026-12-29T11:01:14.694016+00:00"
 }
