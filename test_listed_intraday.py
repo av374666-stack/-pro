@@ -853,6 +853,128 @@ class Intraday(unittest.TestCase):
             self.assertEqual(u.call_args.kwargs["timeout"],6)
         with self.assertRaises(ValueError): mis.fetch_quotes(["tse_2330.tw"],timeout=16)
 
+    def quote_response(self, *, status=200, headers=None, raw=b'{"msgArray":[]}', will_close=False):
+        response=MagicMock()
+        response.status=status
+        response.headers={} if headers is None else headers
+        response.read.return_value=raw
+        response.will_close=will_close
+        return response
+
+    def test_bounded_transport_reuses_only_tls_and_decodes_each_response(self):
+        import json, ssl
+        from urllib.parse import urlsplit,parse_qs
+        # Synthetic payloads with distinct prices; never real market evidence.
+        now=self.now
+        class FixedTime(dt.datetime):
+            @classmethod
+            def now(cls,tz=None):
+                return now.astimezone(tz) if tz else now.replace(tzinfo=None)
+        row=dict(ex="tse",c="2330",tlong=str(int(now.timestamp()*1000)),z="100")
+        a=self.quote_response(raw=json.dumps({"msgArray":[row]}).encode())
+        b=self.quote_response(raw=json.dumps({"msgArray":[dict(row,z="101")]}).encode())
+        conn=MagicMock();conn.sock=object();conn.getresponse.side_effect=[a,b]
+        with patch.object(mis.urllib.request,"getproxies",return_value={}), \
+             patch.object(mis.http.client,"HTTPSConnection",return_value=conn) as create, \
+             patch.object(mis.dt,"datetime",FixedTime):
+            with mis.QuoteWindowTransport(timeout=6) as client:
+                first=client.fetch(["tse_2330.tw"])
+                second=client.fetch(["tse_2330.tw"])
+                self.assertEqual(first["rows"][0]["price"],100)
+                self.assertEqual(second["rows"][0]["price"],101)
+                self.assertFalse(first["diagnostics"]["connection_reused"])
+                self.assertTrue(second["diagnostics"]["connection_reused"])
+                self.assertEqual(conn.request.call_count,2)
+                self.assertEqual(create.call_count,1)
+                self.assertEqual(create.call_args.args,(mis.HOST,443))
+                self.assertEqual(create.call_args.kwargs["timeout"],6)
+                context=create.call_args.kwargs["context"]
+                self.assertTrue(context.check_hostname)
+                self.assertEqual(context.verify_mode,ssl.CERT_REQUIRED)
+                targets=[x.args[1] for x in conn.request.call_args_list]
+                self.assertTrue(all(urlsplit(x).path==mis.PATH and not urlsplit(x).netloc for x in targets))
+                self.assertNotEqual(parse_qs(urlsplit(targets[0]).query)["_"],parse_qs(urlsplit(targets[1]).query)["_"])
+                self.assertEqual(conn.close.call_count,0)
+            conn.close.assert_called_once()
+            with self.assertRaises(ValueError):client.fetch(["tse_2330.tw"])
+
+    def test_bounded_transport_server_close_and_transport_failure_no_internal_retry(self):
+        import urllib.error
+        a=MagicMock();a.sock=object();a.getresponse.return_value=self.quote_response(will_close=True)
+        b=MagicMock();b.sock=object();b.getresponse.side_effect=mis.http.client.RemoteDisconnected("fixture")
+        c=MagicMock();c.sock=object();c.getresponse.return_value=self.quote_response()
+        with patch.object(mis.urllib.request,"getproxies",return_value={}), \
+             patch.object(mis.http.client,"HTTPSConnection",side_effect=[a,b,c]) as create:
+            with mis.QuoteWindowTransport() as client:
+                client.fetch(["tse_2330.tw"]);a.close.assert_called_once()
+                with self.assertRaises(urllib.error.URLError):client.fetch(["tse_2330.tw"])
+                self.assertEqual(create.call_count,2)
+                self.assertEqual(b.request.call_count,1);b.close.assert_called_once()
+                client.fetch(["tse_2330.tw"])
+                self.assertEqual(create.call_count,3)
+                self.assertEqual(c.request.call_count,1)
+                self.assertEqual(client.attempts,3)
+
+    def test_bounded_transport_source_denial_and_retry_after_halt(self):
+        import urllib.error
+        for status,headers in ((401,{}),(403,{}),(429,{}),(302,{"Location":"https://example.invalid/"}),(503,{"Retry-After":"60"}),(200,{"Retry-After":"60"})):
+            conn=MagicMock();conn.sock=object();response=self.quote_response(status=status,headers=headers);conn.getresponse.return_value=response
+            with patch.object(mis.urllib.request,"getproxies",return_value={}), \
+                 patch.object(mis.http.client,"HTTPSConnection",return_value=conn) as create:
+                with mis.QuoteWindowTransport() as client:
+                    with self.assertRaises(urllib.error.HTTPError):client.fetch(["tse_2330.tw"])
+                    response.read.assert_not_called()
+                    self.assertTrue(client.halted)
+                    with self.assertRaises(ValueError):client.fetch(["tse_2330.tw"])
+                    self.assertEqual(conn.request.call_count,1)
+                    self.assertEqual(create.call_count,1)
+
+    def test_bounded_transport_respects_https_proxy_and_no_redirect(self):
+        response=self.quote_response()
+        response.__enter__.return_value=response
+        opener=MagicMock()
+        def open_req(req,timeout):
+            self.assertEqual(timeout,6)
+            self.assertTrue(req.full_url.startswith(mis.SOURCE+"?"))
+            response.geturl.return_value=req.full_url
+            return response
+        opener.open.side_effect=open_req
+        with patch.object(mis.urllib.request,"getproxies",return_value={"https":"http://proxy.example"}), \
+             patch.object(mis.urllib.request,"proxy_bypass",return_value=False), \
+             patch.object(mis.urllib.request,"build_opener",return_value=opener) as build, \
+             patch.object(mis.http.client,"HTTPSConnection") as direct:
+            with mis.QuoteWindowTransport(timeout=6) as client:
+                result=client.fetch(["tse_2330.tw"])
+                self.assertEqual(result["diagnostics"]["connection_mode"],"proxy")
+                self.assertFalse(result["diagnostics"]["connection_reused"])
+                self.assertIsInstance(build.call_args.args[0],mis.NoQuoteRedirect)
+                self.assertIsNone(build.call_args.args[0].redirect_request(None,None,302,None,None,"https://example.invalid/"))
+            direct.assert_not_called()
+
+    def test_bounded_transport_hard_cap_oversize_and_tls_failure(self):
+        import ssl
+        conn=MagicMock();conn.sock=object();conn.getresponse.side_effect=[self.quote_response() for _ in range(5)]
+        with patch.object(mis.urllib.request,"getproxies",return_value={}), \
+             patch.object(mis.http.client,"HTTPSConnection",return_value=conn):
+            with mis.QuoteWindowTransport() as client:
+                for _ in range(5):client.fetch(["tse_2330.tw"])
+                with self.assertRaises(ValueError):client.fetch(["tse_2330.tw"])
+                self.assertEqual(conn.request.call_count,5)
+        conn=MagicMock();conn.getresponse.return_value=self.quote_response(raw=b"0"*(mis.MAX_RESPONSE_BYTES+1))
+        with patch.object(mis.urllib.request,"getproxies",return_value={}), \
+             patch.object(mis.http.client,"HTTPSConnection",return_value=conn):
+            with mis.QuoteWindowTransport() as client:
+                with self.assertRaisesRegex(ValueError,"Oversized"):client.fetch(["tse_2330.tw"])
+                conn.close.assert_called_once()
+        conn=MagicMock();conn.request.side_effect=ssl.SSLCertVerificationError("fixture")
+        with patch.object(mis.urllib.request,"getproxies",return_value={}), \
+             patch.object(mis.http.client,"HTTPSConnection",return_value=conn):
+            with mis.QuoteWindowTransport() as client:
+                with self.assertRaisesRegex(ValueError,"TLS"):client.fetch(["tse_2330.tw"])
+                self.assertTrue(client.halted)
+                with self.assertRaises(ValueError):client.fetch(["tse_2330.tw"])
+                self.assertEqual(conn.request.call_count,1)
+
     def test_session_bounds_and_no_backfill(self):
         for now in [self.now.replace(hour=8),self.now.replace(hour=14),self.now-dt.timedelta(days=2)]:
             self.assertEqual(self.step(i.empty(),now,102),(i.empty(),False))
