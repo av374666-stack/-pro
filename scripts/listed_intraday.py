@@ -47,6 +47,8 @@ WINDOW_RETRY_SECONDS = 5
 WINDOW_REQUEST_RESERVE = 8
 WINDOW_FETCH_TIMEOUT = 6
 WINDOW_FALLBACK_BATCH = 10
+SESSION_BURST_ATTEMPTS = 3
+SESSION_BURST_GAP_SECONDS = 75
 CHECK_RULE = "prospective_capture_health_v1"
 MAX_CHECKS = 64
 CHECK_OUTCOMES = ("recorded","no_fresh_window_marks","window_expired","replay_or_watch_guard")
@@ -978,16 +980,39 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
                         "min_marks":min_marks(wl),"receipts":len(window["attempts"]),"elapsed_seconds":round((decision-start).total_seconds(),3)})
     return result,changed,diagnostics
 
-def main():
-    p=argparse.ArgumentParser()
-    p.add_argument("--ledger",type=Path,default=Path("data/listed-intraday.json"))
-    p.add_argument("--snapshot",type=Path,default=Path("data/quotes.json"))
-    p.add_argument("--summary",type=Path)
-    p.add_argument("--preopen",action="store_true")
-    p.add_argument("--release-sha")
-    args=p.parse_args()
-    if bool(args.summary)!=bool(args.release_sha):
-        p.error("summary and release-sha must be supplied together")
+def run_session_burst(observe, *, clock=lambda:dt.datetime.now(close.TZ), sleep=time.sleep):
+    """Run up to three independent observations, even if the scheduler is late.
+
+    The gap is larger than the freshness window. Each call starts afresh,
+    reloads the persisted ledger, and uses the existing live source and gates.
+    No synthetic time, quote reuse, or backfill is permitted. Preopen and
+    out-of-session invocations are still single calls.
+    """
+    started=clock()
+    result=observe()
+    if not session(started) or result is False:
+        return 1
+    day=started.astimezone(close.TZ).date()
+    count=1
+    for _ in range(SESSION_BURST_ATTEMPTS-1):
+        ended=clock()
+        if ended<started or ended.astimezone(close.TZ).date()!=day or not session(ended):
+            break
+        # Leave time for the complete independent bounded observation window.
+        earliest=ended+dt.timedelta(seconds=SESSION_BURST_GAP_SECONDS)
+        if not session(earliest+dt.timedelta(seconds=WINDOW_MAX_SECONDS)):
+            break
+        sleep(SESSION_BURST_GAP_SECONDS)
+        started=clock()
+        if started<earliest or started.astimezone(close.TZ).date()!=day or not session(started+dt.timedelta(seconds=WINDOW_MAX_SECONDS)):
+            break
+        count+=1
+        if observe() is False:
+            break
+    return count
+
+
+def run_once(args):
     now=dt.datetime.now(close.TZ)
     state=json.loads(args.ledger.read_text()) if args.ledger.exists() else empty()
     validate(state,now)
@@ -1017,6 +1042,9 @@ def main():
     if not session(now):
         print("TWSE intraday: outside regular observation window; no new observation")
         return
+    if state["sessions"] and state["sessions"][-1]["day"]==now.date().isoformat() and len(state["sessions"][-1]["frames"])>=MAX_FRAMES:
+        print("TWSE intraday: existing daily observation capacity reached; no additional requests")
+        return False
     ref=close.verify_live()
     snapshot=json.loads(args.snapshot.read_text())
     now=dt.datetime.now(close.TZ)
@@ -1051,6 +1079,25 @@ def main():
     if diagnostics[-1].get("window_marks", 0) < min_marks(wl):
         probe = independent.probe(list(wl["rows"]), min_marks(wl), previous=previous)
         print("Independent feed capability:", json.dumps(probe, sort_keys=True))
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--ledger",type=Path,default=Path("data/listed-intraday.json"))
+    p.add_argument("--snapshot",type=Path,default=Path("data/quotes.json"))
+    p.add_argument("--summary",type=Path)
+    p.add_argument("--preopen",action="store_true")
+    p.add_argument("--session-burst",action="store_true")
+    p.add_argument("--release-sha")
+    args=p.parse_args()
+    if bool(args.summary)!=bool(args.release_sha):
+        p.error("summary and release-sha must be supplied together")
+    if args.session_burst and args.summary:
+        p.error("session burst cannot generate a release summary")
+    if args.session_burst:
+        count=run_session_burst(lambda:run_once(args))
+        print("TWSE independent observation invocations:",count)
+    else:
+        run_once(args)
 
 if __name__=="__main__":
     main()

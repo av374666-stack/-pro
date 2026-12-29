@@ -34,6 +34,48 @@ class Intraday(unittest.TestCase):
         self.assertLess(out["last_proxy_pnl"],0)
         self.assertEqual(out["last_observation"]["plan"]["state"],"observe_risk_or_no_candidate")
         self.assertFalse(out["real_orders"]);self.assertFalse(out["execution_verified"])
+    def test_burst_uses_three_sequential_distinct_frames_and_matures_only_forward(self):
+        at=[self.now]; state=[i.empty()]; starts=[]; waits=[]
+        def observe():
+            starts.append(at[0])
+            at[0]+=dt.timedelta(seconds=2)
+            state[0],changed=self.step(state[0],at[0],(102,103,99)[len(starts)-1])
+            self.assertTrue(changed)
+            self.assertEqual(i.report(state[0],at[0])["completed_proxy_trials"],int(len(starts)==3))
+        def wait(seconds):
+            waits.append(seconds);at[0]+=dt.timedelta(seconds=seconds)
+        self.assertEqual(i.run_session_burst(observe,clock=lambda:at[0],sleep=wait),3)
+        self.assertEqual(waits,[75,75])
+        self.assertTrue(all((b-a).total_seconds()>i.MAX_AGE for a,b in zip(starts,starts[1:])))
+        frames=state[0]["sessions"][0]["frames"]
+        self.assertEqual(len(frames),3)
+        self.assertTrue(all(len(f["marks"])==20 for f in frames))
+        self.assertFalse(i.report(state[0],at[0])["real_orders"])
+
+    def test_burst_never_expands_preopen_closed_or_weekend_and_stops_near_close(self):
+        for start in (self.now.replace(hour=8,minute=45),self.now.replace(hour=14),
+                      self.now-dt.timedelta(days=1),self.now.replace(hour=13,minute=29)):
+            run=MagicMock();wait=MagicMock()
+            self.assertEqual(i.run_session_burst(run,clock=lambda:start,sleep=wait),1)
+            run.assert_called_once_with();wait.assert_not_called()
+
+    def test_burst_rejects_early_wakeup_or_clock_rollback_and_respects_capacity(self):
+        for delta in (-1,10):
+            at=[self.now];run=MagicMock()
+            def wait(seconds):at[0]+=dt.timedelta(seconds=delta)
+            self.assertEqual(i.run_session_burst(run,clock=lambda:at[0],sleep=wait),1)
+            run.assert_called_once_with()
+        run=MagicMock(return_value=False);wait=MagicMock()
+        self.assertEqual(i.run_session_burst(run,clock=lambda:self.now,sleep=wait),1)
+        run.assert_called_once_with();wait.assert_not_called()
+
+    def test_burst_aborts_on_integrity_error_without_faking_samples(self):
+        at=[self.now];run=MagicMock(side_effect=[None,ValueError("invalid ledger")])
+        def wait(seconds):at[0]+=dt.timedelta(seconds=seconds)
+        with self.assertRaisesRegex(ValueError,"invalid ledger"):
+            i.run_session_burst(run,clock=lambda:at[0],sleep=wait)
+        self.assertEqual(run.call_count,2)
+
     def test_mobile_summary_replay_and_no_observations(self):
         out=i.mobile_summary(i.empty(),self.now,"a"*40)
         self.assertEqual(out["plan_state"],"waiting_first_observation")
