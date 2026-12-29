@@ -1131,7 +1131,11 @@ def run_once(args, *, identity=None):
         print("TWSE intraday: no eligible bounded watch list")
         return
     previous = close.timestamp(old["frames"][-1]["observed_at"]) if old else None
-    state,changed,diagnostics=capture_bounded_window(state,snapshot,ref,wl,liquidity_archive=liquidity_archive)
+    # Reuse one verified same-origin TLS connection only within this bounded
+    # observation; no reuse across the 75-second independent burst intervals.
+    with mis.QuoteWindowTransport(timeout=WINDOW_FETCH_TIMEOUT) as transport:
+        state,changed,diagnostics=capture_bounded_window(
+            state,snapshot,ref,wl,fetch=transport.fetch,liquidity_archive=liquidity_archive)
     now=dt.datetime.now(close.TZ)
     print("TWSE intraday capture diagnostics:",json.dumps(diagnostics,ensure_ascii=False,sort_keys=True))
     state,check_changed=record_capture_check(state,wl,diagnostics,changed,now)
