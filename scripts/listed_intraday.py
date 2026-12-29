@@ -985,14 +985,14 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
             return state,False,diagnostics+[{"state":"window_expired"}]
         if entry.get("transport_stop"):
             break
-        # A timeout already spent part (or all) of the normal request spacing.
-        # Do not add a second idle delay. Request starts remain at least five
-        # seconds apart, with unchanged hard request count and 40s deadline.
-        delay=WINDOW_RETRY_SECONDS
-        if entry["state"]=="transport_unavailable":
-            delay=max(0,WINDOW_RETRY_SECONDS-(now-before).total_seconds())
-            if len(requested)<=WINDOW_FALLBACK_BATCH:
-                fallback_batch=WINDOW_TRANSPORT_BATCH
+        # Both successful responses and timeouts already spend part (or all)
+        # of the start-to-start pacing interval. A second full idle wait can
+        # expire otherwise valid trade marks while waiting for other identities.
+        # Keep >=5s between starts, no more than five requests, the same 40s
+        # deadline, and stop on explicit refusals or directed waits above.
+        delay=max(0,WINDOW_RETRY_SECONDS-(now-before).total_seconds())
+        if entry["state"]=="transport_unavailable" and len(requested)<=WINDOW_FALLBACK_BATCH:
+            fallback_batch=WINDOW_TRANSPORT_BATCH
         if len(window_marks(window,wl,now,previous))>=min_marks(wl) or attempt==WINDOW_MAX_ATTEMPTS or (now-start).total_seconds()+delay>WINDOW_MAX_SECONDS-WINDOW_REQUEST_RESERVE:
             break
         if delay:
@@ -1001,11 +1001,17 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
     if not session(decision) or not 0<=(decision-start).total_seconds()<=WINDOW_MAX_SECONDS:
         return state,False,diagnostics+[{"state":"window_expired"}]
     current=window_marks(window,wl,decision,previous)
+    # Log only distinct validated receipt identities, not their prices. This
+    # separates source coverage from trades that expired or conflicted before
+    # the common decision cutoff; the latter never count as current marks.
+    received_codes={code for receipt in window["attempts"] for code in receipt["marks"]}
+    quality={"distinct_receipt_marks":len(received_codes),
+             "expired_or_conflicted_at_decision":len(received_codes-set(current))}
     if not current:
-        return state,False,diagnostics+[{"state":"no_fresh_window_marks","window_marks":0,"min_marks":min_marks(wl)}]
+        return state,False,diagnostics+[{"state":"no_fresh_window_marks","window_marks":0,"min_marks":min_marks(wl),**quality}]
     result,changed=advance(state,snapshot,ref,None,decision,minimum,window=window,liquidity_archive=liquidity_archive)
     diagnostics.append({"state":"recorded" if changed else "replay_or_watch_guard","window_marks":len(current),
-                        "min_marks":min_marks(wl),"receipts":len(window["attempts"]),"elapsed_seconds":round((decision-start).total_seconds(),3)})
+                        "min_marks":min_marks(wl),"receipts":len(window["attempts"]),"elapsed_seconds":round((decision-start).total_seconds(),3),**quality})
     return result,changed,diagnostics
 
 def run_session_burst(observe, *, clock=lambda:dt.datetime.now(close.TZ), sleep=time.sleep):

@@ -639,6 +639,36 @@ class Intraday(unittest.TestCase):
         self.assertTrue(set(codes[:3]).isdisjoint(frame["marks"]))
         self.assertLessEqual(diag[-1]["elapsed_seconds"],i.WINDOW_MAX_SECONDS)
         self.assertEqual(frame["plan"]["picks"],[])
+        self.assertEqual(diag[-1]["distinct_receipt_marks"],16)
+        self.assertEqual(diag[-1]["expired_or_conflicted_at_decision"],3)
+
+    def test_slow_success_does_not_double_wait_or_expire_valid_receipts(self):
+        # Synthetic (not a live observation): two slow six-second responses.
+        # The first has valid, already 52s-old trade timestamps. Waiting five
+        # more seconds after success would lose them before the second receipt.
+        at=[self.now]; calls=[]; waits=[]
+        def fetch(channels):
+            calls.append((at[0],channels))
+            at[0]+=dt.timedelta(seconds=6)
+            q=self.quotes(at[0],102,offset=52 if len(calls)==1 else 1)
+            q["rows"]=[r for r in q["rows"] if "tse_"+r["code"]+".tw" in channels][:8]
+            return q
+        def sleep(seconds):
+            waits.append(seconds);at[0]+=dt.timedelta(seconds=seconds)
+        s,ok,diag=i.capture_bounded_window(i.empty(),self.snap,self.ref,self.wl,
+            clock=lambda:at[0],fetch=fetch,sleep=sleep,minimum=30)
+        self.assertTrue(ok)
+        self.assertEqual(len(calls),2)
+        self.assertEqual((calls[1][0]-calls[0][0]).total_seconds(),6)
+        self.assertEqual(waits,[])
+        self.assertEqual(diag[-1]["window_marks"],16)
+        self.assertEqual(diag[-1]["distinct_receipt_marks"],16)
+        self.assertEqual(diag[-1]["expired_or_conflicted_at_decision"],0)
+        self.assertEqual(diag[-1]["elapsed_seconds"],12)
+        frame=s["sessions"][0]["frames"][0]
+        self.assertEqual(frame["plan"]["state"],"research_plan")
+        self.assertEqual(i.report(s,at[0])["completed_proxy_trials"],0)
+        self.assertFalse(i.report(s,at[0])["real_orders"])
 
     def test_window_conflicting_trade_and_strict_receipt_replay(self):
         now=self.now
@@ -741,7 +771,7 @@ class Intraday(unittest.TestCase):
         self.assertEqual([len(channel) for _,channel in calls],[20,10,8,8,8])
         self.assertTrue(set(calls[-2][1]).isdisjoint(calls[-1][1]))
         self.assertTrue(all((b[0]-a[0]).total_seconds()>=5 for a,b in zip(calls,calls[1:])))
-        self.assertEqual(waits,[5])
+        self.assertEqual(waits,[4])
         self.assertEqual([d["transport_reason"] for d in diag[:3]],["timeout"]*3)
         self.assertEqual(diag[-1]["window_marks"],16)
         self.assertLessEqual(diag[-1]["elapsed_seconds"],40)
