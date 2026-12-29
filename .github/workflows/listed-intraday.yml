@@ -35,7 +35,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     permissions:
       contents: write
     steps:
@@ -52,9 +52,9 @@ jobs:
           FUGLE_INTRADAY_API_KEY: ${{ secrets.FUGLE_INTRADAY_API_KEY }}
         run: |
           if [ "$PREOPEN" = "true" ]; then
-            python -m scripts.listed_intraday --preopen
+            python -m scripts.listed_intraday --preopen --session-burst
           else
-            python -m scripts.listed_intraday
+            python -m scripts.listed_intraday --session-burst
           fi
       - name: Publish isolated research ledger and any one validated prior TWSE archive
         run: |
