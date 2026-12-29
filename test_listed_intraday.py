@@ -750,6 +750,42 @@ class Intraday(unittest.TestCase):
         self.assertEqual(diag[1]["batch_mode"],"rotating_subset")
         self.assertEqual(diag[1]["request_elapsed_seconds"],1)
 
+    def test_acquisition_priority_rotates_across_actual_failed_windows(self):
+        import urllib.error
+        state=i.empty();at=[self.now];first_subsets=[];offsets=[]
+        for _ in range(3):
+            requests=[]
+            def fetch(channels):
+                requests.append(channels)
+                at[0]+=dt.timedelta(seconds=1)
+                raise urllib.error.URLError("fixture")
+            def wait(seconds):at[0]+=dt.timedelta(seconds=seconds)
+            state,ok,diag=i.capture_bounded_window(state,self.snap,self.ref,self.wl,
+                clock=lambda:at[0],fetch=fetch,sleep=wait,minimum=30)
+            self.assertFalse(ok)
+            self.assertLessEqual(len(requests),5)
+            self.assertEqual(state["sessions"],[])
+            self.assertEqual(diag[-1]["window_marks"],0)
+            self.assertEqual(diag[-1]["min_marks"],16)
+            first_subsets.append(set(next(q for q in requests if len(q)<20)))
+            offsets.append(diag[0]["request_rotation_offset"])
+            state,changed=i.record_capture_check(state,self.wl,diag,ok,at[0])
+            self.assertTrue(changed)
+            at[0]+=dt.timedelta(seconds=75)
+        self.assertEqual(offsets,[0,7,14])
+        self.assertEqual(len(set.union(*first_subsets)),20)
+        self.assertEqual(len(state["capture_checks"]),3)
+        self.assertEqual(i.report(state,at[0])["completed_proxy_trials"],0)
+        self.assertFalse(i.report(state,at[0])["real_orders"])
+        # A different day restarts this rotation, and present/future checks
+        # cannot affect a request that has already started.
+        later_day=self.now+dt.timedelta(days=1)
+        order,offset=i.acquisition_order(self.wl,state["capture_checks"],later_day)
+        self.assertEqual((order,offset),(sorted(self.wl["rows"]),0))
+        self.assertEqual(i.acquisition_order(self.wl,state["capture_checks"],self.now)[1],0)
+        self.assertEqual(i.acquisition_order(self.wl,[],self.now)[0],sorted(self.wl["rows"]))
+        self.assertEqual(len(self.wl["rows"]),20)
+
     def test_slow_transport_recovery_preserves_started_spacing_and_full_gate(self):
         # Synthetic replay of the 12/29 three-timeout shape: no market data.
         # Timeouts consume the pacing interval; two recovered independent
