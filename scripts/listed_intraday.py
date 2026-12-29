@@ -7,6 +7,7 @@ Overlapping trials are independent 100k research counterfactuals, not a portfoli
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import time
@@ -897,6 +898,30 @@ def capture_with_retry(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=None,
             sleep(5)
     return state,False,diagnostics
 
+def acquisition_order(wl,checks,start):
+    """Rotate request priority, never the frozen stock universe or strategy.
+
+    Count only prior same-session, same-scope actual acquisition checks.
+    A coprime stride spreads early request opportunities even across failed
+    windows; a failed/empty window still consumes its priority position.
+    No quote prices, candidate ranking, or future outcomes enter this order.
+    """
+    codes=sorted(wl["rows"])
+    n=len(codes)
+    if not n:
+        return codes,0
+    day=start.astimezone(close.TZ).date()
+    scope=wl.get("selection_rule",RULE)
+    completed=sum(c["watch_rule"]==scope and c["watch_count"]==n and
+                  close.timestamp(c["checked_at"]).astimezone(close.TZ).date()==day and
+                  close.timestamp(c["checked_at"])<start for c in checks)
+    stride=max(1,n//3)
+    while math.gcd(stride,n)!=1:
+        stride+=1
+    offset=(completed*stride)%n
+    return codes[offset:]+codes[:offset],offset
+
+
 def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=None,minimum=close.MINIMUM_ROWS,liquidity_archive=None):
     """Collect only same-source trade observations within a fixed live window.
     Query insufficient/soon-expiring identities again, no cross-window reuse.
@@ -916,6 +941,10 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
         return state,False,[{"state":"replay_guard"}]
     window={"rule":WINDOW_RULE,"source":mis.SOURCE,"started_at":start.isoformat(),"attempts":[]}
     opening=batch_policy(state.get("capture_checks",[]),wl.get("selection_rule",RULE),len(wl["rows"]))
+    # Keep request order independent of prices and strategy, but avoid
+    # permanent early-request advantage for alphabetically low symbols.
+    order,rotation_offset=acquisition_order(wl,state.get("capture_checks",[]),start)
+    priority={code:rank for rank,code in enumerate(order)}
     requested_counts=Counter()
     fallback_batch=WINDOW_FALLBACK_BATCH
     for attempt in range(1,WINDOW_MAX_ATTEMPTS+1):
@@ -927,18 +956,19 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
             break
         # Refresh quotes with less than the request reserve remaining, otherwise
         # ask only for currently missing identities. Preserve fixed daily watch.
-        requested=[k for k in wl["rows"] if k not in available or (before-close.timestamp(available[k]["quote_time"])).total_seconds()>MAX_AGE-WINDOW_REQUEST_RESERVE]
+        requested=[k for k in order if k not in available or (before-close.timestamp(available[k]["quote_time"])).total_seconds()>MAX_AGE-WINDOW_REQUEST_RESERVE]
         if not requested:
             break
         # Initial full-scope read, then bounded rotating sub-batches. A failed
         # or stale response does not starve the other identities, and no
         # separate source or relaxed freshness is introduced.
         if attempt>1 or opening["mode"]=="split_first":
-            requested=sorted(requested,key=lambda k:(requested_counts[k],k))[:fallback_batch]
+            requested=sorted(requested,key=lambda k:(requested_counts[k],priority[k]))[:fallback_batch]
         requested_counts.update(requested)
         entry={"attempt":attempt,"requested":len(requested),"min_marks":min_marks(wl),"batch_mode":"full" if attempt==1 and opening["mode"]=="full_first" else "rotating_subset"}
         if attempt==1:
             entry["opening_policy"]=opening
+            entry["request_rotation_offset"]=rotation_offset
         try:
             payload=fetch(["tse_"+k+".tw" for k in requested])
         except urllib.error.HTTPError as exc:
