@@ -852,7 +852,11 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
  finishDrag(false);homeEpoch++;const p=$('panel');p.classList.remove('home');p.replaceChildren();const root=document.createElement('section');root.className='daily-ai';p.append(root);
  const add=(tag,t,parent=root)=>{const e=document.createElement(tag);e.textContent=t;parent.append(e);return e};
  add('h2',mode==='navigation'?'智慧投資導航':'一鍵智慧投資');const hero=add('div','');hero.className='daily-hero';add('small','今日投資決策',hero);const decision=add('h3','讀取投資決策…',hero);decision.setAttribute('aria-live','polite');const status=add('p','',hero);const tiles=add('div','');tiles.className='daily-tiles';const counters=[true,false].map(short=>{const tile=add('div','',tiles);add('strong',short?'短期精選':'長期精選',tile);const number=add('b','—',tile);add('small',short?'7–30日':'6–12個月',tile);return number});const out=add('div','');const detail=add('details','');detail.className='daily-fold';add('summary','投資分析',detail);detail.classList.add('daily-compact');const marketLine=add('p','市場廣度讀取中',detail);marketLine.className='daily-note';const shadowStatus=add('p','虛擬實戰｜讀取中',detail);const advanced=add('details','',detail);advanced.className='daily-advanced';add('summary','進階資料與設定',advanced);const shadow=add('section','',advanced);add('h4','上市股票自主虛擬駕駛',shadow);const autoPanel=add('section','',shadow);autoPanel.className='daily-autopilot-panel';autoPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left';add('p','核對自主實戰紀錄…',autoPanel);add('h4','盤中自主調整｜虛擬研究',shadow);const intradayPanel=add('section','',shadow);intradayPanel.className='daily-intraday-panel';intradayPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left;font-size:1rem';add('p','核對盤中紀錄…',intradayPanel);const intradayBrief=add('p','盤中｜核對中',hero);intradayBrief.className='daily-intraday-brief';intradayBrief.setAttribute('aria-live','polite');hero.prepend(intradayBrief);add('h4','上市股票模型驗證',shadow);const researchPanel=add('section','',shadow);researchPanel.className='daily-research-panel';researchPanel.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:left';add('p','讀取獨立期限研究證據…',researchPanel);add('h4','歷史原始價差觀測',shadow);
- fetch('./data/listed-autopilot-status.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(raw=>{
+ // Version-key these one-shot summaries to avoid CDN data from a previous
+ // publication. Their validators still reject a mismatched release.
+ const pinnedEvidenceRelease=document.querySelector('meta[name="release-sha"]')?.content||'';
+ const pinnedEvidenceURL=name=>'./data/'+name+(/^[0-9a-f]{40}$/.test(pinnedEvidenceRelease)?'?release='+pinnedEvidenceRelease:'');
+ fetch(pinnedEvidenceURL('listed-autopilot-status.json'),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(raw=>{
   if(!root.isConnected)return;
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const d=dailyAutopilotEvidence(raw,document.querySelector('meta[name="release-sha"]')?.content||'',today);
@@ -985,7 +989,7 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
  document.addEventListener('visibilitychange',intradayVisibility);
  function disposeIntradayRefresh(){intradayRefreshDisposed=true;clearInterval(intradayRefreshTimer);document.removeEventListener('visibilitychange',intradayVisibility)}
  refreshIntradayEvidence();
- fetch('./data/listed-forecast-research.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(raw=>{
+ fetch(pinnedEvidenceURL('listed-forecast-research.json'),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(raw=>{
   if(!root.isConnected)return;
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const d=dailyResearchEvidence(raw,document.querySelector('meta[name="release-sha"]')?.content||'',today);

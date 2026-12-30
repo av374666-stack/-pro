@@ -84,6 +84,30 @@ class FugleIntraday(unittest.TestCase):
         result = self.probe(lambda s,*_: self.payload(s), monotonic=lambda: next(tick))
         self.assertEqual(result["state"], "bounded_stop")
         self.assertFalse(result["coverage_pass"])
+    def test_provider_directed_wait_and_burst_circuit_breaker(self):
+        fetch = Mock(side_effect=urllib.error.HTTPError("https://example.invalid",503,
+                     "secret-error-body",{"Retry-After":"60"},None))
+        result = self.probe(fetch)
+        self.assertEqual(result["state"],"server_directed_wait")
+        self.assertEqual(result["requests"],1)
+        self.assertFalse(result["coverage_pass"])
+        fetch.assert_called_once()
+        for reason in f.INVOCATION_STOP_STATES:
+            runner = Mock(return_value={"state":reason})
+            gate = f.BurstProbe(run=runner)
+            self.assertEqual(gate.check(self.watch,16)["state"],reason)
+            self.assertIsNone(gate.check(self.watch,16))
+            self.assertIsNone(gate.check(self.watch,16))
+            runner.assert_called_once()
+            # A later independent invocation may reassess credentials/limits.
+            self.assertEqual(f.BurstProbe(run=runner).check(self.watch,16)["state"],reason)
+            self.assertEqual(runner.call_count,2)
+        runner = Mock(return_value={"state":"completed"})
+        gate = f.BurstProbe(run=runner)
+        for _ in range(3):
+            self.assertEqual(gate.check(self.watch,16)["state"],"completed")
+        self.assertEqual(runner.call_count,3)
+
     def test_outside_and_invalid_watch_never_fetch(self):
         mock = Mock()
         result = self.probe(mock, clock=lambda: self.now.replace(hour=14))
@@ -97,6 +121,8 @@ class FugleIntraday(unittest.TestCase):
             url = f.ROOT+"2330?limit=1&sort=desc"
             response.geturl.return_value = url
             response.read.return_value = b"{}"
+            response.headers = {}
+            response.status = 200
             self.assertEqual(f.fetch_trade("2330", "fake", 5), {})
             req = build.return_value.open.call_args.args[0]
             self.assertEqual(req.full_url, url)
@@ -105,6 +131,9 @@ class FugleIntraday(unittest.TestCase):
             response.geturl.return_value = "https://example.invalid"
             with self.assertRaises(ValueError): f.fetch_trade("2330", "fake", 5)
             response.geturl.return_value = url
+            response.headers = {"Retry-After": "60"}
+            with self.assertRaises(urllib.error.HTTPError): f.fetch_trade("2330", "fake", 5)
+            response.headers = {}
             response.read.return_value = b"x"*(f.MAX_BYTES+1)
             with self.assertRaises(ValueError): f.fetch_trade("2330", "fake", 5)
 

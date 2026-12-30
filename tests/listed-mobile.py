@@ -141,6 +141,7 @@ def scenario(browser, case):
             data["listed-intraday-status.json"]["next_capture_policy"]=dict(watch_count=20,watch_rule="prior_close_diverse_watch_v2",
                 policy=dict(opening,mode="split_first",full_windows=1))
     requested=[]
+    pinned_requests=[]
     manifest={}
     def route(r):
         u=urlsplit(r.request.url)
@@ -149,7 +150,7 @@ def scenario(browser, case):
         path=u.path.lstrip("/") or "index.html"
         if path in ("index.html","scripts/shadow-model-core.js","scripts/listed-navigation-core.js"):
             body=(ROOT/path).read_text(encoding="utf-8")
-            if path=="index.html" and case.startswith("intraday-"):
+            if path=="index.html" and case.startswith(("intraday-","research-","autopilot-")):
                 body=body.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="release-sha" content="'+"a"*40+'"><meta name="intraday-reader-sha" content="'+"d"*64+'">',1)
             return r.fulfill(status=200,content_type="text/html" if path.endswith(".html") else "application/javascript",body=body)
         if path=="release-version.json":
@@ -157,7 +158,15 @@ def scenario(browser, case):
         if path.startswith("data/"):
             name=path.split("/",1)[1]
             requested.append(name)
-            return r.fulfill(status=200,content_type="application/json",body=json.dumps(data.get(name,{}),ensure_ascii=False))
+            payload=data.get(name,{})
+            if name in ("listed-forecast-research.json","listed-autopilot-status.json") and case.startswith(("research-","autopilot-")):
+                pinned_requests.append((name,u.query))
+                # Simulate a CDN serving a previous data-only release for the
+                # unversioned path. The version-keyed request must get the
+                # current data and the existing validator must still run.
+                if u.query!="release="+"a"*40:
+                    payload=dict(payload,release_sha="b"*40)
+            return r.fulfill(status=200,content_type="application/json",body=json.dumps(payload,ensure_ascii=False))
         return r.fulfill(status=404,body="fixture intentionally unavailable")
     context.route("**/*",route)
     page=context.new_page()
@@ -414,6 +423,7 @@ def scenario(browser, case):
         panel=page.locator(".daily-research-panel")
         expect(panel).to_be_visible()
         assert "listed-forecast-research.json" in requested
+        assert ("listed-forecast-research.json","release="+"a"*40) in pinned_requests
         if case=="research-valid":
             expect(panel).to_have_attribute("data-status","verified-research-only")
             expect(panel.locator(".daily-research-horizon")).to_have_count(3)
@@ -426,6 +436,7 @@ def scenario(browser, case):
         page.locator(".daily-shadow-fold summary").click()
         panel=page.locator(".daily-autopilot-panel")
         assert "listed-autopilot-status.json" in requested
+        assert ("listed-autopilot-status.json","release="+"a"*40) in pinned_requests
         if case=="autopilot-valid":
             expect(panel).to_have_attribute("data-status","verified-autopilot-only")
             expect(panel).to_contain_text("等待下一個核驗收盤")

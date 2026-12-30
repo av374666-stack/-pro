@@ -22,6 +22,13 @@ MAX_SYMBOLS = 20
 MAX_SECONDS = 40
 MAX_AGE = 60
 MAX_BYTES = 65536
+# Terminal capability states must not trigger further requests during the same
+# 75-second-spaced observation burst. Never carry these across invocations.
+INVOCATION_STOP_STATES = frozenset({
+    "disabled", "missing_or_invalid_key", "invalid_watch",
+    "authentication_denied", "permission_denied", "redirect_blocked",
+    "rate_limited", "server_directed_wait",
+})
 SYMBOL = re.compile(r"[0-9]{4,6}[A-Z]?")
 
 def session(now):
@@ -89,6 +96,9 @@ def fetch_trade(symbol, key, timeout):
     with opener.open(req, timeout=timeout) as response:
         if response.geturl() != url:
             raise ValueError("unexpected endpoint")
+        if response.headers and response.headers.get("Retry-After"):
+            # Respect a provider-directed wait, including a 200 response.
+            raise urllib.error.HTTPError(ROOT, response.status, "provider directed wait", response.headers, None)
         raw = response.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("oversized response")
@@ -139,9 +149,10 @@ def probe(watch, minimum, *, previous=None, environ=None, clock=None, monotonic=
             payload = fetch(symbol, key, min(5, remaining))
         except urllib.error.HTTPError as exc:
             # Never print response, exception message, URL or headers.
-            if exc.code in (401, 403, 429) or 300 <= exc.code < 400:
+            directed_wait = bool(exc.headers and exc.headers.get("Retry-After"))
+            if exc.code in (401, 403, 429) or 300 <= exc.code < 400 or directed_wait:
                 summary["state"] = {401:"authentication_denied", 403:"permission_denied",
-                                    429:"rate_limited"}.get(exc.code, "redirect_blocked")
+                                    429:"rate_limited"}.get(exc.code, "redirect_blocked" if 300 <= exc.code < 400 else "server_directed_wait")
                 reasons[summary["state"]] += 1
                 break
             reasons["http_error"] += 1
@@ -171,3 +182,23 @@ def probe(watch, minimum, *, previous=None, environ=None, clock=None, monotonic=
         summary["state"] = "bounded_stop"
     summary["reasons"] = dict(sorted(reasons.items()))
     return summary
+
+
+class BurstProbe:
+    """Invocation-local provider circuit breaker. No key, prices or rows cached.
+
+    Keep MIS observations independent and unaffected. A terminal response
+    prevents retrying this independent provider inside the same invocation,
+    not during a later independent scheduled invocation.
+    """
+    def __init__(self, *, run=None):
+        self.run = probe if run is None else run
+        self.stop_reason = None
+
+    def check(self, watch, minimum, *, previous=None):
+        if self.stop_reason is not None:
+            return None
+        result = self.run(watch, minimum, previous=previous)
+        if result["state"] in INVOCATION_STOP_STATES:
+            self.stop_reason = result["state"]
+        return result
