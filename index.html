@@ -877,11 +877,30 @@ function showDailyAI(mode='daily'){appRecordRoute({type:'daily',mode});
   try{
   const response=await fetch('./data/listed-intraday-status.json',{cache:'no-store',signal:controller.signal});
   if(!response.ok)throw Error('unavailable');
-  const raw=await response.json();
+  const bytes=await response.arrayBuffer();
+  if(bytes.byteLength>262144)throw Error('oversized');
+  const raw=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   if(intradayRefreshDisposed||!root.isConnected||document.hidden)return;
   const release=document.querySelector('meta[name="release-sha"]')?.content||'';
   differentRelease=/^[0-9a-f]{40}$/.test(raw?.release_sha||'')&&/^[0-9a-f]{40}$/.test(release)&&raw.release_sha!==release;
-  const checkedAt=Date.now(),d=dailyIntradayEvidence(raw,release,checkedAt);
+  let evidenceRelease=release;
+  if(differentRelease){
+   // A data-only publication may advance the commit while the open reader
+   // is byte-identical. Require both the deployed reader fingerprint and
+   // the exact published evidence bytes before accepting a different SHA.
+   // This exception is solely for the isolated read-only research display.
+   const reader=document.querySelector('meta[name="intraday-reader-sha"]')?.content||'';
+   if(!/^[0-9a-f]{64}$/.test(reader)||!globalThis.crypto?.subtle)throw Error('reader unavailable');
+   const manifestResponse=await fetch('./release-version.json?release='+raw.release_sha,{cache:'no-store',signal:controller.signal});
+   if(!manifestResponse.ok)throw Error('manifest unavailable');
+   const manifest=await manifestResponse.json();
+   if(manifest?.sha!==raw.release_sha||manifest.intraday_reader_sha256!==reader||!/^[0-9a-f]{64}$/.test(manifest.index_sha256||'')||!/^[0-9a-f]{64}$/.test(manifest.listed_intraday_sha256||''))throw Error('incompatible release');
+   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+   if(digest!==manifest.listed_intraday_sha256)throw Error('evidence hash mismatch');
+   evidenceRelease=raw.release_sha;
+  }
+  if(intradayRefreshDisposed||!root.isConnected||document.hidden)return;
+  const checkedAt=Date.now(),d=dailyIntradayEvidence(raw,evidenceRelease,checkedAt);
   if(!d)throw Error('invalid');
   intradayPanel.replaceChildren();intradayPanel.dataset.status='verified-intraday-only';
   const state={waiting_first_observation:'等待首筆有效盤中觀察',research_plan:'已記錄虛擬研究計畫',observe_incomplete:'資料不足・觀望',observe_risk_or_no_candidate:'風險或無合格候選・觀望',observe_policy_paused:'策略暫停・只觀察'}[d.plan_state];

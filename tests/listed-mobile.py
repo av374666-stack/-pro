@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import json
+import hashlib
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
 
@@ -140,6 +141,7 @@ def scenario(browser, case):
             data["listed-intraday-status.json"]["next_capture_policy"]=dict(watch_count=20,watch_rule="prior_close_diverse_watch_v2",
                 policy=dict(opening,mode="split_first",full_windows=1))
     requested=[]
+    manifest={}
     def route(r):
         u=urlsplit(r.request.url)
         if f"{u.scheme}://{u.netloc}"!=ORIGIN:
@@ -148,8 +150,10 @@ def scenario(browser, case):
         if path in ("index.html","scripts/shadow-model-core.js","scripts/listed-navigation-core.js"):
             body=(ROOT/path).read_text(encoding="utf-8")
             if path=="index.html" and case.startswith("intraday-"):
-                body=body.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="release-sha" content="'+"a"*40+'">',1)
+                body=body.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="release-sha" content="'+"a"*40+'"><meta name="intraday-reader-sha" content="'+"d"*64+'">',1)
             return r.fulfill(status=200,content_type="text/html" if path.endswith(".html") else "application/javascript",body=body)
+        if path=="release-version.json":
+            return r.fulfill(status=200,content_type="application/json",body=json.dumps(manifest))
         if path.startswith("data/"):
             name=path.split("/",1)[1]
             requested.append(name)
@@ -493,6 +497,28 @@ def scenario(browser, case):
             expect(panel).to_have_attribute("data-status","verified-intraday-only")
             expect(panel).to_contain_text("手機前景每60秒")
             assert requested.count("listed-intraday-status.json")>count
+            assert money.input_value()==old_cash
+            # New data-only release: exact reader fingerprint and evidence bytes
+            # permit the open page to refresh without touching user input.
+            evidence=data["listed-intraday-status.json"]
+            evidence["release_sha"]="b"*40
+            evidence["last_proxy_pnl"]=-201
+            manifest.update(sha="b"*40,index_sha256="e"*64,intraday_reader_sha256="d"*64,
+                listed_intraday_sha256=hashlib.sha256(json.dumps(evidence,ensure_ascii=False).encode()).hexdigest())
+            page.clock.fast_forward(61000)
+            expect(panel).to_have_attribute("data-status","verified-intraday-only")
+            expect(panel).to_contain_text("-201 元")
+            assert money.input_value()==old_cash
+            # A hash mismatch, even with a compatible reader, is never shown.
+            evidence["last_proxy_pnl"]=-202
+            page.clock.fast_forward(61000)
+            expect(panel).to_have_attribute("data-status","unavailable")
+            expect(panel).not_to_contain_text("-202 元")
+            # Correct evidence hash is insufficient if the reader has changed.
+            manifest.update(intraday_reader_sha256="f"*64,
+                listed_intraday_sha256=hashlib.sha256(json.dumps(evidence,ensure_ascii=False).encode()).hexdigest())
+            page.clock.fast_forward(61000)
+            expect(panel).to_have_attribute("data-status","unavailable")
             assert money.input_value()==old_cash
     assert "listed-fundamentals.json" in requested
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "mobile body overflows viewport"
