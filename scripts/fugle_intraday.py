@@ -27,7 +27,7 @@ MAX_BYTES = 65536
 INVOCATION_STOP_STATES = frozenset({
     "disabled", "missing_or_invalid_key", "invalid_watch",
     "authentication_denied", "permission_denied", "redirect_blocked",
-    "rate_limited", "server_directed_wait",
+    "rate_limited", "server_directed_wait", "private_transport_stop",
 })
 SYMBOL = re.compile(r"[0-9]{4,6}[A-Z]?")
 
@@ -115,16 +115,30 @@ def probe(watch, minimum, *, previous=None, environ=None, clock=None, monotonic=
     clock = clock or (lambda: dt.datetime.now(TZ))
     monotonic = monotonic or time.monotonic
     fetch = fetch or fetch_trade
-    summary = {"source": "fugle_intraday_trades", "state": "disabled",
-               "watch_count": len(watch), "minimum": minimum,
-               "requests": 0, "fresh_at_cutoff": 0, "coverage_pass": False,
-               "reasons": {}, "public_ledger_modified": False}
+    summary = empty_summary("fugle_intraday_trades", watch, minimum)
     if environ.get("FUGLE_INTRADAY_PROBE_ALLOWED") != "true":
         return summary
     key = environ.get("FUGLE_INTRADAY_API_KEY", "")
     if not isinstance(key, str) or not key or len(key) > 512 or not key.isascii() or any(c.isspace() for c in key):
         summary["state"] = "missing_or_invalid_key"
         return summary
+    return probe_window(watch, minimum, summary=summary, previous=previous,
+                        clock=clock, monotonic=monotonic,
+                        fetch=lambda symbol, timeout: fetch(symbol, key, timeout))
+
+
+def empty_summary(source, watch, minimum):
+    return {"source": source, "state": "disabled", "watch_count": len(watch),
+            "minimum": minimum, "requests": 0, "fresh_at_cutoff": 0,
+            "coverage_pass": False, "reasons": {}, "public_ledger_modified": False}
+
+
+class PrivateTransportStop(Exception):
+    """Unknown private SDK failure: stop, without exposing error details."""
+
+
+def probe_window(watch, minimum, *, summary, previous, clock, monotonic, fetch):
+    """Shared read-only window. A transport must enforce the supplied timeout."""
     if (not 1 <= len(watch) <= MAX_SYMBOLS or not 1 <= minimum <= len(watch) or
             any(not isinstance(s, str) or not SYMBOL.fullmatch(s) for s in watch) or
             len(set(watch)) != len(watch)):
@@ -146,7 +160,11 @@ def probe(watch, minimum, *, previous=None, environ=None, clock=None, monotonic=
             break
         summary["requests"] += 1
         try:
-            payload = fetch(symbol, key, min(5, remaining))
+            payload = fetch(symbol, min(5, remaining))
+        except PrivateTransportStop:
+            summary["state"] = "private_transport_stop"
+            reasons["private_transport_stop"] += 1
+            break
         except urllib.error.HTTPError as exc:
             # Never print response, exception message, URL or headers.
             directed_wait = bool(exc.headers and exc.headers.get("Retry-After"))
@@ -202,3 +220,4 @@ class BurstProbe:
         if result["state"] in INVOCATION_STOP_STATES:
             self.stop_reason = result["state"]
         return result
+
