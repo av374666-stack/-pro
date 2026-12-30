@@ -160,8 +160,11 @@ jobs:
           sha = os.environ["RELEASE_SHA"]
           index = p/"index.html"
           original = index.read_bytes()
-          index.write_bytes(original.replace(b'<meta charset="utf-8">', ('<meta charset="utf-8"><meta name="release-sha" content="'+sha+'">').encode(), 1))
-          (p/"release-version.json").write_text(json.dumps({"sha":sha,"index_sha256":hashlib.sha256(index.read_bytes()).hexdigest()}))
+          reader = hashlib.sha256(original).hexdigest()
+          if original.count(b'<meta charset="utf-8">') != 1:
+              raise ValueError("Unexpected homepage charset marker")
+          index.write_bytes(original.replace(b'<meta charset="utf-8">', ('<meta charset="utf-8"><meta name="release-sha" content="'+sha+'"><meta name="intraday-reader-sha" content="'+reader+'">').encode(), 1))
+          (p/"release-version.json").write_text(json.dumps({"sha":sha,"index_sha256":hashlib.sha256(index.read_bytes()).hexdigest(),"intraday_reader_sha256":reader}))
           PY
       - name: Add verified current TWSE identity reference to staged release
         run: |
@@ -247,6 +250,7 @@ jobs:
           base = os.environ['PAGE_URL'].rstrip('/') + '/'
           sha = os.environ['RELEASE_SHA']
           expected = hashlib.sha256(open(os.path.join(os.environ['RUNNER_TEMP'],'site','index.html'),'rb').read()).hexdigest()
+          expected_reader = hashlib.sha256(open('index.html','rb').read()).hexdigest()
           reference_path = 'data/listed-ordinary-reference.json'
           with open(os.path.join(os.environ['RUNNER_TEMP'],'site',reference_path),'rb') as f:
               expected_reference = hashlib.sha256(f.read()).hexdigest()
@@ -275,7 +279,7 @@ jobs:
                   actual_research = hashlib.sha256(read(research_path)).hexdigest()
                   actual_auto = hashlib.sha256(read(auto_path)).hexdigest()
                   actual_intraday = hashlib.sha256(read(intraday_path)).hexdigest()
-                  if version['sha'] == sha and version['index_sha256'] == expected == actual and actual_reference == expected_reference and actual_financial == expected_financial and version.get('listed_research_sha256') == expected_research == actual_research and version.get('listed_autopilot_sha256') == expected_auto == actual_auto and version.get('listed_intraday_sha256') == expected_intraday == actual_intraday:
+                  if version['sha'] == sha and version['index_sha256'] == expected == actual and version.get('intraday_reader_sha256') == expected_reader and actual_reference == expected_reference and actual_financial == expected_financial and version.get('listed_research_sha256') == expected_research == actual_research and version.get('listed_autopilot_sha256') == expected_auto == actual_auto and version.get('listed_intraday_sha256') == expected_intraday == actual_intraday:
                       print('Public release verified:', sha)
                       print('Public listed reference SHA256 verified:', actual_reference)
                       print('Public listed financial projection SHA256 verified:', actual_financial)
