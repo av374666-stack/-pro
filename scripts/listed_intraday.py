@@ -922,6 +922,23 @@ def acquisition_order(wl,checks,start):
     return codes[offset:]+codes[:offset],offset
 
 
+def recovery_batch(wl, checks, start):
+    """Use only earlier compatible acquisition checks, never price evidence.
+
+    When repeated transport losses have consumed the request budget, begin
+    the *follow-up* subset requests at eight symbols rather than waiting
+    for another failed ten-symbol subset. Keep the independently selected
+    initial full/split request and every existing time/coverage limit.
+    """
+    n=len(wl["rows"])
+    scope=wl.get("selection_rule",RULE)
+    recent=[c for c in checks if c["watch_rule"]==scope and c["watch_count"]==n
+            and close.timestamp(c["checked_at"])<start][-5:]
+    stressed=sum(c["transport_failures"]>=2 and
+                 (c["fresh_count"] is None or c["fresh_count"]<min_marks(wl)) for c in recent)
+    return WINDOW_TRANSPORT_BATCH if n>WINDOW_FALLBACK_BATCH and len(recent)==5 and stressed>=3 else WINDOW_FALLBACK_BATCH
+
+
 def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=None,minimum=close.MINIMUM_ROWS,liquidity_archive=None):
     """Collect only same-source trade observations within a fixed live window.
     Query insufficient/soon-expiring identities again, no cross-window reuse.
@@ -946,7 +963,7 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
     order,rotation_offset=acquisition_order(wl,state.get("capture_checks",[]),start)
     priority={code:rank for rank,code in enumerate(order)}
     requested_counts=Counter()
-    fallback_batch=WINDOW_FALLBACK_BATCH
+    fallback_batch=recovery_batch(wl,state.get("capture_checks",[]),start)
     for attempt in range(1,WINDOW_MAX_ATTEMPTS+1):
         before=clock()
         if not session(before) or not 0<=(before-start).total_seconds()<=WINDOW_MAX_SECONDS-WINDOW_REQUEST_RESERVE:
@@ -963,12 +980,13 @@ def capture_bounded_window(state,snapshot,ref,wl,*,clock=None,fetch=None,sleep=N
         # or stale response does not starve the other identities, and no
         # separate source or relaxed freshness is introduced.
         if attempt>1 or opening["mode"]=="split_first":
-            requested=sorted(requested,key=lambda k:(requested_counts[k],priority[k]))[:fallback_batch]
+            requested=sorted(requested,key=lambda k:(requested_counts[k],priority[k]))[:WINDOW_FALLBACK_BATCH if attempt==1 else fallback_batch]
         requested_counts.update(requested)
         entry={"attempt":attempt,"requested":len(requested),"min_marks":min_marks(wl),"batch_mode":"full" if attempt==1 and opening["mode"]=="full_first" else "rotating_subset"}
         if attempt==1:
             entry["opening_policy"]=opening
             entry["request_rotation_offset"]=rotation_offset
+            entry["initial_followup_batch_size"]=fallback_batch
         try:
             payload=fetch(["tse_"+k+".tw" for k in requested])
         except urllib.error.HTTPError as exc:

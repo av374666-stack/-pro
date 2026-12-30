@@ -786,6 +786,47 @@ class Intraday(unittest.TestCase):
         self.assertEqual(i.acquisition_order(self.wl,[],self.now)[0],sorted(self.wl["rows"]))
         self.assertEqual(len(self.wl["rows"]),20)
 
+    def test_prospective_transport_stress_uses_smaller_followup_only(self):
+        at=[self.now]; state=i.empty()
+        # Five earlier actual-in-fixture acquisition checks, no quote frames.
+        for _ in range(5):
+            def failed(channels):
+                at[0]+=dt.timedelta(seconds=1)
+                raise TimeoutError("fixture")
+            def wait(seconds):at[0]+=dt.timedelta(seconds=seconds)
+            state,changed,diag=i.capture_bounded_window(state,self.snap,self.ref,self.wl,
+                clock=lambda:at[0],fetch=failed,sleep=wait,minimum=30)
+            self.assertFalse(changed)
+            state,recorded=i.record_capture_check(state,self.wl,diag,changed,at[0])
+            self.assertTrue(recorded)
+            at[0]+=dt.timedelta(seconds=75)
+        self.assertEqual(i.recovery_batch(self.wl,state["capture_checks"],at[0]),8)
+        self.assertEqual(i.recovery_batch(self.wl,state["capture_checks"],self.now),10)
+        self.assertEqual(i.recovery_batch(self.wl,state["capture_checks"][:4],at[0]),10)
+        calls=[]
+        def fetch(channels):
+            calls.append((at[0],channels))
+            at[0]+=dt.timedelta(seconds=1)
+            if len(calls)==1:
+                raise TimeoutError("fixture")
+            q=self.quotes(at[0],102)
+            q["rows"]=[r for r in q["rows"] if "tse_"+r["code"]+".tw" in channels]
+            return q
+        result,changed,diag=i.capture_bounded_window(state,self.snap,self.ref,self.wl,
+            clock=lambda:at[0],fetch=fetch,sleep=wait,minimum=30)
+        self.assertTrue(changed)
+        self.assertEqual(len(calls[0][1]),20 if diag[0]["opening_policy"]["mode"]=="full_first" else 10)
+        self.assertEqual(diag[0]["initial_followup_batch_size"],8)
+        self.assertEqual([len(ch) for _,ch in calls[1:]],[8,8])
+        self.assertTrue(set(calls[1][1]).isdisjoint(calls[2][1]))
+        self.assertTrue(all((b[0]-a[0]).total_seconds()>=5 for a,b in zip(calls,calls[1:])))
+        self.assertEqual(diag[-1]["window_marks"],16)
+        self.assertLessEqual(diag[-1]["elapsed_seconds"],40)
+        result,recorded=i.record_capture_check(result,self.wl,diag,changed,at[0])
+        self.assertTrue(recorded)
+        self.assertEqual(i.report(result,at[0])["completed_proxy_trials"],0)
+        self.assertFalse(i.report(result,at[0])["real_orders"])
+
     def test_slow_transport_recovery_preserves_started_spacing_and_full_gate(self):
         # Synthetic replay of the 12/29 three-timeout shape: no market data.
         # Timeouts consume the pacing interval; two recovered independent
