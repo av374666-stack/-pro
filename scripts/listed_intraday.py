@@ -1127,7 +1127,7 @@ class BurstIdentityReference:
         return ref
 
 
-def run_once(args, *, identity=None):
+def run_once(args, *, identity=None, independent_probe=None):
     now=dt.datetime.now(close.TZ)
     state=json.loads(args.ledger.read_text()) if args.ledger.exists() else empty()
     validate(state,now)
@@ -1199,8 +1199,12 @@ def run_once(args, *, identity=None):
     # suggested action and simulated fill. No cross-source coverage arithmetic.
     # A completed sufficient MIS window needs no additional provider requests.
     if diagnostics[-1].get("window_marks", 0) < min_marks(wl):
-        probe = independent.probe(list(wl["rows"]), min_marks(wl), previous=previous)
-        print("Independent feed capability:", json.dumps(probe, sort_keys=True))
+        provider = independent.BurstProbe() if independent_probe is None else independent_probe
+        probe = provider.check(list(wl["rows"]), min_marks(wl), previous=previous)
+        if probe is None:
+            print("Independent feed: skipped further requests after", provider.stop_reason)
+        else:
+            print("Independent feed capability:", json.dumps(probe, sort_keys=True))
 
 def main():
     p=argparse.ArgumentParser()
@@ -1217,7 +1221,8 @@ def main():
         p.error("session burst cannot generate a release summary")
     if args.session_burst:
         identity=BurstIdentityReference()
-        count=run_session_burst(lambda:run_once(args,identity=identity))
+        independent_probe=independent.BurstProbe()
+        count=run_session_burst(lambda:run_once(args,identity=identity,independent_probe=independent_probe))
         print("TWSE independent observation invocations:",count)
     else:
         run_once(args)
