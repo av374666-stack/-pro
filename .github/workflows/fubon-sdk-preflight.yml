@@ -1,0 +1,55 @@
+name: Fubon SDK credential-free Linux preflight
+on:
+  pull_request:
+    branches: [main]
+    paths: ['scripts/fubon_runtime_preflight.py','test_fubon_runtime_preflight.py','requirements-fubon-preflight.txt','.github/workflows/fubon-sdk-preflight.yml','scripts/verify_fugle_preflight_wheel.py','fugle-preflight-source.json','scripts/resolve_fubon_preflight_lock.py']
+  push:
+    branches: [main]
+    paths: ['scripts/fubon_runtime_preflight.py','test_fubon_runtime_preflight.py','requirements-fubon-preflight.txt','.github/workflows/fubon-sdk-preflight.yml','scripts/verify_fugle_preflight_wheel.py','fugle-preflight-source.json','scripts/resolve_fubon_preflight_lock.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sdk-import:
+    # Standard public-repository runners only; no secrets or private SDK login.
+    if: github.event.repository.private == false
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest test_fubon_runtime_preflight -v
+      - name: Resolve public wheel metadata, verify hashes and Fugle upstream sources
+        run: |
+          python -m venv "$RUNNER_TEMP/fubon-preflight"
+          py="$RUNNER_TEMP/fubon-preflight/bin/python"
+          "$py" -m pip --isolated install --dry-run --ignore-installed --only-binary=:all: --index-url https://pypi.org/simple --report "$RUNNER_TEMP/fubon-report.json" fubon-neo==2.5.0 fugle-marketdata==2.8.0
+          "$py" -I scripts/resolve_fubon_preflight_lock.py "$RUNNER_TEMP/fubon-report.json" "$RUNNER_TEMP/fubon-resolved.txt"
+          mkdir "$RUNNER_TEMP/fubon-wheels"
+          "$py" -m pip --isolated download --no-deps --only-binary=:all: --require-hashes --index-url https://pypi.org/simple -r "$RUNNER_TEMP/fubon-resolved.txt" -d "$RUNNER_TEMP/fubon-wheels"
+          "$py" -I scripts/verify_fugle_preflight_wheel.py "$RUNNER_TEMP/fubon-wheels/fugle_marketdata-2.8.0-py3-none-any.whl"
+          "$py" -m pip --isolated install --no-index --find-links "$RUNNER_TEMP/fubon-wheels" --no-deps --require-hashes -r "$RUNNER_TEMP/fubon-resolved.txt"
+          "$py" -m pip --isolated check
+      - name: Import without credentials or network, no SDK instance and no login
+        env:
+          EXPECT_ARCH: ${{ matrix.arch }}
+        run: |
+          # Fresh network namespace; fail if isolation cannot be established.
+          # Run as the unprivileged job UID/GID, no inherited environment.
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
+            env -i PATH=/usr/bin:/bin LANG=C.UTF-8 \
+            "$RUNNER_TEMP/fubon-preflight/bin/python" -I \
+            "$GITHUB_WORKSPACE/scripts/fubon_runtime_preflight.py" \
+            --import-sdk --expect-arch "$EXPECT_ARCH"
