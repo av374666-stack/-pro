@@ -149,6 +149,18 @@
           "2027-01-05"
         ],
         "conflict": false
+      },
+      {
+        "ex": "2027-01-15",
+        "pay": "2027-02-16",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json",
+        "sources": [
+          "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+        ],
+        "pay_candidates": [
+          "2027-02-16"
+        ],
+        "conflict": false
       }
     ],
     "00406A": [
@@ -780,6 +792,18 @@
         ],
         "pay_candidates": [
           "2027-01-13"
+        ],
+        "conflict": false
+      },
+      {
+        "ex": "2027-01-19",
+        "pay": "2027-02-19",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json",
+        "sources": [
+          "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+        ],
+        "pay_candidates": [
+          "2027-02-19"
         ],
         "conflict": false
       }
@@ -1735,8 +1759,9 @@
       {
         "ex": "2027-01-04",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -1758,8 +1783,9 @@
       {
         "ex": "2027-01-04",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -2115,6 +2141,18 @@
           "2027-01-12"
         ],
         "conflict": false
+      },
+      {
+        "ex": "2027-01-20",
+        "pay": "2027-02-19",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json",
+        "sources": [
+          "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+        ],
+        "pay_candidates": [
+          "2027-02-19"
+        ],
+        "conflict": false
       }
     ],
     "00881": [
@@ -2350,6 +2388,18 @@
         ],
         "pay_candidates": [
           "2027-01-12"
+        ],
+        "conflict": false
+      },
+      {
+        "ex": "2027-01-20",
+        "pay": "2027-02-19",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json",
+        "sources": [
+          "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+        ],
+        "pay_candidates": [
+          "2027-02-19"
         ],
         "conflict": false
       }
@@ -2761,6 +2811,18 @@
         ],
         "pay_candidates": [
           "2027-01-06"
+        ],
+        "conflict": false
+      },
+      {
+        "ex": "2027-01-19",
+        "pay": "2027-02-16",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json",
+        "sources": [
+          "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+        ],
+        "pay_candidates": [
+          "2027-02-16"
         ],
         "conflict": false
       }
@@ -5562,6 +5624,18 @@
           "2026-11-11"
         ],
         "conflict": false
+      },
+      {
+        "ex": "2027-01-22",
+        "pay": "2027-02-23",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json",
+        "sources": [
+          "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+        ],
+        "pay_candidates": [
+          "2027-02-23"
+        ],
+        "conflict": false
       }
     ],
     "00408A": [
@@ -5928,6 +6002,18 @@
           "2026-11-13"
         ],
         "conflict": false
+      },
+      {
+        "ex": "2027-01-19",
+        "pay": "2027-02-23",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json",
+        "sources": [
+          "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+        ],
+        "pay_candidates": [
+          "2027-02-23"
+        ],
+        "conflict": false
       }
     ],
     "00956": [
@@ -6144,6 +6230,18 @@
         ],
         "pay_candidates": [
           "2026-11-06"
+        ],
+        "conflict": false
+      },
+      {
+        "ex": "2027-01-19",
+        "pay": "2027-02-16",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json",
+        "sources": [
+          "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+        ],
+        "pay_candidates": [
+          "2027-02-16"
         ],
         "conflict": false
       }
@@ -6555,6 +6653,18 @@
         ],
         "pay_candidates": [
           "2026-09-11"
+        ],
+        "conflict": false
+      },
+      {
+        "ex": "2027-01-19",
+        "pay": "2027-02-19",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json",
+        "sources": [
+          "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+        ],
+        "pay_candidates": [
+          "2027-02-19"
         ],
         "conflict": false
       }
@@ -7004,8 +7114,9 @@
       {
         "ex": "2027-01-04",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7027,8 +7138,9 @@
       {
         "ex": "2027-01-04",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7050,8 +7162,9 @@
       {
         "ex": "2027-01-04",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
         "sources": [
+          "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily",
           "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
         ],
         "pay_candidates": [],
@@ -7961,6 +8074,11 @@
         "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
       },
       {
+        "ex": "2027-01-15",
+        "pay": "2027-02-16",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+      },
+      {
         "ex": "2026-12-14",
         "pay": "2027-01-05",
         "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
@@ -8236,6 +8354,11 @@
         "ex": "2026-12-16",
         "pay": null,
         "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+      },
+      {
+        "ex": "2027-01-19",
+        "pay": "2027-02-19",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
       },
       {
         "ex": "2026-12-16",
@@ -8808,6 +8931,11 @@
       {
         "ex": "2027-01-04",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2027-01-04",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
@@ -8821,6 +8949,11 @@
         "ex": "2026-12-02",
         "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
+      },
+      {
+        "ex": "2027-01-04",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
       },
       {
         "ex": "2027-01-04",
@@ -8943,6 +9076,11 @@
         "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
       },
       {
+        "ex": "2027-01-20",
+        "pay": "2027-02-19",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+      },
+      {
         "ex": "2026-12-16",
         "pay": "2027-01-12",
         "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
@@ -9057,6 +9195,11 @@
         "ex": "2026-12-16",
         "pay": null,
         "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+      },
+      {
+        "ex": "2027-01-20",
+        "pay": "2027-02-19",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
       },
       {
         "ex": "2026-12-16",
@@ -9262,6 +9405,11 @@
         "ex": "2026-12-16",
         "pay": null,
         "source": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
+      },
+      {
+        "ex": "2027-01-19",
+        "pay": "2027-02-16",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
       },
       {
         "ex": "2026-12-16",
@@ -10596,6 +10744,11 @@
     ],
     "0056": [
       {
+        "ex": "2027-01-22",
+        "pay": "2027-02-23",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+      },
+      {
         "ex": "2026-10-22",
         "pay": "2026-11-11",
         "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
@@ -10759,6 +10912,11 @@
     ],
     "00927": [
       {
+        "ex": "2027-01-19",
+        "pay": "2027-02-23",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+      },
+      {
         "ex": "2026-10-19",
         "pay": "2026-11-13",
         "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
@@ -10872,6 +11030,11 @@
       }
     ],
     "00996A": [
+      {
+        "ex": "2027-01-19",
+        "pay": "2027-02-16",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+      },
       {
         "ex": "2026-10-19",
         "pay": "2026-11-06",
@@ -11066,6 +11229,11 @@
       }
     ],
     "00701": [
+      {
+        "ex": "2027-01-19",
+        "pay": "2027-02-19",
+        "source": "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json"
+      },
       {
         "ex": "2026-08-18",
         "pay": "2026-09-11",
@@ -11308,6 +11476,11 @@
       {
         "ex": "2027-01-04",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2027-01-04",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
@@ -11325,6 +11498,11 @@
       {
         "ex": "2027-01-04",
         "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+      },
+      {
+        "ex": "2027-01-04",
+        "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
@@ -11338,6 +11516,11 @@
         "ex": "2026-12-03",
         "pay": null,
         "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
+      },
+      {
+        "ex": "2027-01-04",
+        "pay": null,
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
       },
       {
         "ex": "2027-01-04",
@@ -12039,12 +12222,12 @@
       {
         "ex": "2026-12-31",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
       },
       {
         "ex": "2026-12-31",
         "pay": null,
-        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
+        "source": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
       }
     ],
     "6561": [
@@ -12135,7 +12318,7 @@
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily": {
       "ok": true,
-      "records": 1,
+      "records": 6,
       "keys": [
         "Date",
         "SecuritiesCompanyCode",
@@ -12161,12 +12344,26 @@
       ]
     },
     "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost": {
-      "ok": false,
-      "error": "HTTP Error 525: <none>"
+      "ok": true,
+      "records": 18,
+      "keys": [
+        "ExRrightsExDividendDate",
+        "SecuritiesCompanyCode",
+        "CompanyName",
+        "ExRrightsExDividend",
+        "StockDividendRatio",
+        "SubscriptionRatioToNewSharesIssued",
+        "SubscriptionPricePerShare",
+        "CashDividend",
+        "AllocatedForPublicUnderwriting",
+        "SubscribedByEmployees",
+        "SubscribedByExistingShareholders",
+        "SubscribedProRataInThousandShares"
+      ]
     },
     "https://www.twse.com.tw/rwd/zh/ETF/etfDiv?response=json": {
       "ok": true,
-      "records": 529,
+      "records": 538,
       "keys": [
         "證券代號",
         "證券簡稱",
@@ -12191,5 +12388,5 @@
       "error": "HTTP Error 403: Forbidden"
     }
   },
-  "updated": "2026-12-30T10:57:22.424565+00:00"
+  "updated": "2026-12-31T17:55:32.606979+00:00"
 }
