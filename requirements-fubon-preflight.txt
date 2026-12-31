@@ -1,0 +1,5 @@
+# Official Fubon SDK linked from https://www.fbs.com.tw/TradeAPI/docs/download/download-sdk/
+# PyPI release 2.5.0 Linux wheels; no source build or unpinned dependency.
+fubon-neo==2.5.0 \
+    --hash=sha256:eba2b632b0c963d806b77dc06b4996fd4478435a7f61cc4c2dbd0fb1daa0c4c6 \
+    --hash=sha256:43b0a4400df24553ae10a91fbd9eccaac428ddfad5487ef02257a012f68b788e

@@ -39,3 +39,29 @@ Official references:
 - https://www.fbs.com.tw/TradeAPI/docs/trading/api-key-apply/
 - https://www.fbs.com.tw/TradeAPI/docs/trading/library/python/login/loginAPIKey/
 - https://www.fbs.com.tw/TradeAPI/docs/market-data/http-api/intraday/trades/
+
+## Credential-free Linux SDK preflight (separate from private market runner)
+The official SDK download page now links to PyPI `fubon-neo`. The 2.5.0 Linux
+wheels are pinned by their published SHA-256 checksums in
+`requirements-fubon-preflight.txt` (glibc 2.17+, x86-64 and ARM64). PyPI does
+not provide build provenance for this release; a checksum checks file identity,
+not the native code's trustworthiness. Use only the official source.
+The separate public-repository CI performs a **credential-free import only**
+on actual standard x86-64 and ARM64 Linux runners in a fresh venv and network
+namespace, without any secrets or SDK login. It never runs the private market
+probe. No SDK binaries, credentials or quote data are uploaded or published.
+The local diagnostic:
+`python -I scripts/fubon_runtime_preflight.py` checks the runtime (no import);
+`python -I scripts/fubon_runtime_preflight.py --import-sdk` requires the verified
+pinned SDK installed in the active venv and a clean, network-isolated host.
+It suppresses output, limits import time, and checks the documented SDK method
+surface without constructing an SDK. Do not import native libraries on a host
+holding secrets for this diagnostic. An import pass is **not** a successful
+account login, authorization, session, market quote, Android compatibility,
+or production readiness. Android native/Bionic is not a supported target;
+an ARM64 glibc Linux userland on Android is only a candidate until tested on the
+actual device. Do not install anything on the user's phone just for CI.
+Official platform and download documentation:
+- https://www.fbs.com.tw/TradeAPI/docs/install-compatibility/
+- https://www.fbs.com.tw/TradeAPI/docs/download/download-sdk/
+- https://pypi.org/project/fubon-neo/2.5.0/
