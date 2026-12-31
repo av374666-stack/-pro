@@ -23,6 +23,9 @@ class PrivateRunnerTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         cert = Path(self.tmp.name)/"fixture.cert"
         cert.write_text("not a real certificate")
+        runtime = patch.object(r, "_runtime_state", return_value="runtime_ready")
+        runtime.start()
+        self.addCleanup(runtime.stop)
         self.env = dict(FUBON_INTRADAY_PROBE_ALLOWED="true",
                         FUBON_MARKET_ONLY_KEY_CONFIRMED="true",
                         FUBON_PERSONAL_ID="fixture-id", FUBON_MARKET_API_KEY="fixture-key",
@@ -43,6 +46,18 @@ class PrivateRunnerTests(unittest.TestCase):
                 self.assertEqual(r.sdk_worker(self.watch, None, env, factory=sdk, clock=lambda:self.now)["state"], "disabled")
             child.assert_not_called()
             sdk.assert_not_called()
+
+    def test_runtime_gate_rejects_unsupported_host_and_sdk_before_child_or_login(self):
+        sdk = Mock()
+        for state in ("unsupported_runtime", "sdk_version_mismatch", "sdk_unavailable"):
+            with self.subTest(state=state), patch.object(r, "_runtime_state", return_value=state), \
+                 patch.object(r, "_run_child") as child:
+                self.assertEqual(r.probe_private(self.watch, environ=self.env,
+                                                 clock=lambda:self.now)["state"], state)
+                self.assertEqual(r.sdk_worker(self.watch, None, self.env,
+                                              factory=sdk, clock=lambda:self.now)["state"], state)
+                child.assert_not_called()
+        sdk.assert_not_called()
 
     def test_private_child_is_bounded_and_minimal(self):
         env = dict(self.env, UNRELATED_SECRET="must not be forwarded")

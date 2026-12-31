@@ -19,9 +19,14 @@ Call scripts.fubon_private_runner.probe_private(watch) with the fixed,
 prospectively selected 20 listed ordinary shares from the validated official
 universe; this runner does not select securities or verify the trading calendar.
 The private scheduler must independently require an official normal session.
-The worker uses a single API-key login, initializes market data, and only
-queries the latest trade through the official stock trades endpoint. The entire
-worker (including login) is bounded by 40 seconds, and the parent rejects
+Before reading credentials, both parent and worker require CPython 3.8–3.13,
+Linux on x86-64 or ARM64, glibc 2.17+, and the exact pinned official
+fubon-neo 2.5.0 package. Unsupported runtimes (including native Android/Bionic),
+missing SDKs and version mismatches fail closed before login. A glibc Linux
+userland hosted on an Android device remains unverified until tested on that
+device. The worker uses a single API-key login, initializes market data, and
+only queries the latest trade through the official stock trades endpoint. The
+entire worker (including login) is bounded by 40 seconds, and the parent rejects
 unrecognized result fields. The market-only-key flag is an explicit operator
 attestation, not an SDK permission inspection.
 

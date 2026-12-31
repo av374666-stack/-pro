@@ -5,8 +5,10 @@ on all SDK activity, including login. No credentials or quotes cross the result
 channel. The host must be private and the API key must be restricted to行情.
 """
 import datetime as dt
+import importlib.metadata
 import json
 import os
+import platform
 from pathlib import Path
 import signal
 import subprocess
@@ -14,6 +16,7 @@ import sys
 import tempfile
 
 from scripts import fubon_intraday as f
+from scripts import fubon_runtime_preflight as runtime
 from scripts import fugle_intraday as c
 
 REQUIRED = ("FUBON_PERSONAL_ID", "FUBON_MARKET_API_KEY", "FUBON_CERT_PATH",
@@ -23,7 +26,8 @@ STATES = frozenset({"disabled", "private_transport_unavailable", "invalid_watch"
     "outside_session", "bounded_stop", "completed", "authentication_denied",
     "permission_denied", "redirect_blocked", "rate_limited", "server_directed_wait",
     "private_transport_stop", "private_config_missing", "sdk_unavailable",
-    "private_worker_failed", "private_worker_timeout"})
+    "private_worker_failed", "private_worker_timeout", "unsupported_runtime",
+    "sdk_version_mismatch"})
 REASONS = frozenset({"outside_session", "identity_or_date", "trial_trade",
     "invalid_response", "empty_trades", "invalid_trade", "invalid_serial",
     "invalid_timestamp", "outside_trade_session", "future_trade", "stale_trade",
@@ -63,6 +67,22 @@ def _config(env):
     return path.is_absolute() and path.is_file()
 
 
+def _runtime_state():
+    """Require the exact documented Linux runtime and pinned SDK before secrets are used."""
+    _, state = runtime.runtime_status(
+        sys.platform, platform.machine(), platform.python_implementation(),
+        sys.version_info, platform.libc_ver())
+    if state != "linux_runtime_candidate":
+        return "unsupported_runtime"
+    try:
+        installed = importlib.metadata.version("fubon-neo")
+    except importlib.metadata.PackageNotFoundError:
+        return "sdk_unavailable"
+    except Exception:
+        return "sdk_unavailable"
+    return "runtime_ready" if installed == runtime.SDK_VERSION else "sdk_version_mismatch"
+
+
 def _project(raw, watch):
     """Strict allowlist: never pass unknown fields or arbitrary SDK text."""
     fail = _status(watch, "private_worker_failed")
@@ -92,6 +112,9 @@ def sdk_worker(watch, previous, env, *, factory=None, clock=None):
         return _status(watch, "invalid_watch")
     if not _permitted(env) or _running_in_actions(env):
         return _status(watch, "disabled")
+    runtime_state = _runtime_state()
+    if runtime_state != "runtime_ready":
+        return _status(watch, runtime_state)
     if not c.session(clock()):
         return _status(watch, "outside_session")
     if previous is not None and (not isinstance(previous,dt.datetime) or previous.tzinfo is None):
@@ -151,6 +174,9 @@ def probe_private(watch, *, previous=None, environ=None, clock=None):
         return _status(watch, "invalid_watch")
     if not _permitted(env) or _running_in_actions(env):
         return _status(watch, "disabled")
+    runtime_state = _runtime_state()
+    if runtime_state != "runtime_ready":
+        return _status(watch, runtime_state)
     if not c.session(clock()):
         return _status(watch, "outside_session")
     if previous is not None and (not isinstance(previous,dt.datetime) or previous.tzinfo is None):
