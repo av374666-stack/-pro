@@ -115,9 +115,6 @@ def sdk_worker(watch, previous, env, *, factory=None, clock=None):
     runtime_state = _runtime_state()
     if runtime_state != "runtime_ready":
         return _status(watch, runtime_state)
-    runtime_state = _runtime_state()
-    if runtime_state != "runtime_ready":
-        return _status(watch, runtime_state)
     if not c.session(clock()):
         return _status(watch, "outside_session")
     if previous is not None and (not isinstance(previous,dt.datetime) or previous.tzinfo is None):
@@ -177,6 +174,9 @@ def probe_private(watch, *, previous=None, environ=None, clock=None):
         return _status(watch, "invalid_watch")
     if not _permitted(env) or _running_in_actions(env):
         return _status(watch, "disabled")
+    runtime_state = _runtime_state()
+    if runtime_state != "runtime_ready":
+        return _status(watch, runtime_state)
     if not c.session(clock()):
         return _status(watch, "outside_session")
     if previous is not None and (not isinstance(previous,dt.datetime) or previous.tzinfo is None):
