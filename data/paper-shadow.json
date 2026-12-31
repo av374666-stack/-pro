@@ -1506,7 +1506,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09987195902688883,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-30",
+        "close": 79.2,
+        "raw_price_return": -0.07799767171129224,
+        "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "6614",
@@ -1518,7 +1526,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.0998632010943914,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-30",
+        "close": 88.4,
+        "raw_price_return": 0.09950248756218905,
+        "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "6873",
@@ -1530,7 +1546,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09972299168975063,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-30",
+        "close": 40.35,
+        "raw_price_return": 0.016372795969773257,
+        "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "3189",
@@ -1542,7 +1566,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09971910112359561,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-30",
+        "close": 395.5,
+        "raw_price_return": 0.010217113665389466,
+        "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "6994",
@@ -1554,6 +1586,74 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09966777408637872,
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-30",
+        "close": 18.2,
+        "raw_price_return": 0.09969788519637457,
+        "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
+    },
+    {
+      "code": "2514",
+      "market": "TWSE",
+      "signal_date": "2026-12-30",
+      "recorded_at": "2026-12-30T11:16:26.738359+00:00",
+      "reference_close": 10.35,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09989373007438895,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "2911",
+      "market": "TWSE",
+      "signal_date": "2026-12-30",
+      "recorded_at": "2026-12-30T11:16:26.738370+00:00",
+      "reference_close": 5.07,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09978308026030369,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "6214",
+      "market": "TWSE",
+      "signal_date": "2026-12-30",
+      "recorded_at": "2026-12-30T11:16:26.738372+00:00",
+      "reference_close": 237.0,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09976798143851506,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "6994",
+      "market": "TWSE",
+      "signal_date": "2026-12-30",
+      "recorded_at": "2026-12-30T11:16:26.738374+00:00",
+      "reference_close": 18.2,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09969788519637457,
+      "status": "shadow_only_no_execution"
+    },
+    {
+      "code": "6541",
+      "market": "TWSE",
+      "signal_date": "2026-12-30",
+      "recorded_at": "2026-12-30T11:16:26.738375+00:00",
+      "reference_close": 40.3,
+      "source": "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json",
+      "model": "momentum_baseline_v1",
+      "direction": "up",
+      "feature": 0.09959072305593453,
       "status": "shadow_only_no_execution"
     }
   ]

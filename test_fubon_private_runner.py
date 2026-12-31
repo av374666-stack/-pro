@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,10 @@ from scripts import fugle_intraday as c
 
 class PrivateRunnerTests(unittest.TestCase):
     def setUp(self):
+        # Mock a private host for positive fixtures, even when CI runs tests.
+        ci = patch.dict(os.environ, {"GITHUB_ACTIONS": "false"})
+        ci.start()
+        self.addCleanup(ci.stop)
         self.now = dt.datetime(2026,12,30,10,0,tzinfo=c.TZ)
         self.watch = [str(s) for s in range(1000,1020)]
         self.tmp = tempfile.TemporaryDirectory()
@@ -29,6 +34,15 @@ class PrivateRunnerTests(unittest.TestCase):
                 self.assertEqual(r.probe_private(self.watch,environ=env,clock=lambda:self.now)["state"],"disabled")
             self.assertEqual(r.probe_private(self.watch,environ=self.env,clock=lambda:self.now.replace(hour=18))["state"],"outside_session")
             child.assert_not_called()
+
+    def test_real_actions_marker_cannot_be_overridden_by_injected_env(self):
+        sdk = Mock()
+        with patch.dict(os.environ, {"GITHUB_ACTIONS": " TRUE "}), patch.object(r, "_run_child") as child:
+            for env in (self.env, dict(self.env, GITHUB_ACTIONS="false")):
+                self.assertEqual(r.probe_private(self.watch, environ=env, clock=lambda:self.now)["state"], "disabled")
+                self.assertEqual(r.sdk_worker(self.watch, None, env, factory=sdk, clock=lambda:self.now)["state"], "disabled")
+            child.assert_not_called()
+            sdk.assert_not_called()
 
     def test_private_child_is_bounded_and_minimal(self):
         env = dict(self.env, UNRELATED_SECRET="must not be forwarded")

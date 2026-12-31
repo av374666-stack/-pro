@@ -50,6 +50,12 @@ def _permitted(env):
             env.get("FUBON_MARKET_ONLY_KEY_CONFIRMED") == "true")
 
 
+def _running_in_actions(env):
+    # A caller-supplied mapping must not override the real host CI marker.
+    return any(e.get("GITHUB_ACTIONS", "").strip().lower() == "true"
+               for e in (os.environ, env))
+
+
 def _config(env):
     if not all(isinstance(env.get(k), str) and env[k].strip() for k in REQUIRED):
         return False
@@ -84,7 +90,7 @@ def sdk_worker(watch, previous, env, *, factory=None, clock=None):
     clock = clock or (lambda: dt.datetime.now(c.TZ))
     if not _watch_ok(watch):
         return _status(watch, "invalid_watch")
-    if not _permitted(env) or env.get("GITHUB_ACTIONS", "").lower() == "true":
+    if not _permitted(env) or _running_in_actions(env):
         return _status(watch, "disabled")
     if not c.session(clock()):
         return _status(watch, "outside_session")
@@ -143,7 +149,7 @@ def probe_private(watch, *, previous=None, environ=None, clock=None):
     clock = clock or (lambda: dt.datetime.now(c.TZ))
     if not _watch_ok(watch):
         return _status(watch, "invalid_watch")
-    if not _permitted(env) or env.get("GITHUB_ACTIONS", "").lower() == "true":
+    if not _permitted(env) or _running_in_actions(env):
         return _status(watch, "disabled")
     if not c.session(clock()):
         return _status(watch, "outside_session")

@@ -32,7 +32,8 @@ actual SDK behavior and provider terms (including any native logs) on an
 authorized private host before activating. SDK output is suppressed and the
 temporary working directory is private; no guarantees are made about an
 unverified native library's external filesystem/network behavior. No public
-CI credential configuration is supported.
+CI credential configuration is supported. The runner rejects the real host
+GitHub Actions marker even when a caller supplies a conflicting configuration.
 
 Official references:
 - https://www.fbs.com.tw/TradeAPI/docs/trading/api-key-apply/
