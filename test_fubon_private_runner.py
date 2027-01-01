@@ -23,6 +23,7 @@ class PrivateRunnerTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         cert = Path(self.tmp.name)/"fixture.cert"
         cert.write_text("not a real certificate")
+        cert.chmod(0o600)
         runtime = patch.object(r, "_runtime_state", return_value="runtime_ready")
         runtime.start()
         self.addCleanup(runtime.stop)
@@ -30,6 +31,17 @@ class PrivateRunnerTests(unittest.TestCase):
                         FUBON_MARKET_ONLY_KEY_CONFIRMED="true",
                         FUBON_PERSONAL_ID="fixture-id", FUBON_MARKET_API_KEY="fixture-key",
                         FUBON_CERT_PATH=str(cert), FUBON_CERT_PASSWORD="fixture-password")
+
+    def test_certificate_must_be_private_regular_owned_file(self):
+        cert = Path(self.env["FUBON_CERT_PATH"])
+        cert.chmod(0o644)
+        self.assertFalse(r._config(self.env))
+        cert.chmod(0o600)
+        link = cert.with_name("fixture-link.cert")
+        link.symlink_to(cert)
+        linked = dict(self.env, FUBON_CERT_PATH=str(link))
+        self.assertFalse(r._config(linked))
+        self.assertTrue(r._config(self.env))
 
     def test_default_and_actions_closed(self):
         with patch.object(r,"_run_child") as child:
