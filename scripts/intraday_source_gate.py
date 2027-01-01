@@ -35,7 +35,7 @@ def _price(value):
 
 def evaluate_source(*, source, watch, observations, now, attestations):
     """Evaluate one provider only. Raw prices are never returned or persisted."""
-    if source not in SOURCES:
+    if not isinstance(source, str) or source not in SOURCES:
         return _blocked("unknown_source")
     if not isinstance(now, datetime) or now.tzinfo is None:
         return _blocked("invalid_clock")
@@ -58,7 +58,7 @@ def evaluate_source(*, source, watch, observations, now, attestations):
         if not isinstance(row, dict):
             continue
         symbol = row.get("symbol")
-        if symbol not in watch or symbol in by_symbol:
+        if not isinstance(symbol, str) or symbol not in watch or symbol in by_symbol:
             continue
         if (row.get("source") != source or row.get("exchange") != "TWSE"
                 or row.get("market") != "TSE" or row.get("security_type") != "EQUITY"
