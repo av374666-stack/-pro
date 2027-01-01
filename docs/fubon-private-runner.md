@@ -12,7 +12,10 @@ private host. No password or one-time code is needed in this repository.
 The two opt-in flags are FUBON_INTRADAY_PROBE_ALLOWED and
 FUBON_MARKET_ONLY_KEY_CONFIRMED, both exactly true. The private credential store
 provides FUBON_PERSONAL_ID, FUBON_MARKET_API_KEY, FUBON_CERT_PATH (absolute
-existing path), FUBON_CERT_PASSWORD. Never use a shell command containing the
+regular file owned by the runner user, not a symlink, with no group/other
+permissions such as mode 0600), and FUBON_CERT_PASSWORD. The runner rejects
+certificate paths that are shared, symlinked, non-regular, or owned by another
+user before launching the SDK worker. Never use a shell command containing the
 actual values, and never put them into the public project.
 
 Call scripts.fubon_private_runner.probe_private(watch) with the fixed,

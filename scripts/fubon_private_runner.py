@@ -11,6 +11,7 @@ import os
 import platform
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -64,7 +65,14 @@ def _config(env):
     if not all(isinstance(env.get(k), str) and env[k].strip() for k in REQUIRED):
         return False
     path = Path(env["FUBON_CERT_PATH"])
-    return path.is_absolute() and path.is_file()
+    if not path.is_absolute():
+        return False
+    try:
+        info = path.lstat()
+        return (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and info.st_mode & 0o077 == 0)
+    except (AttributeError, OSError):
+        return False
 
 
 def _runtime_state():
