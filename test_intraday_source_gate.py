@@ -40,7 +40,9 @@ class SingleSourceGateTests(unittest.TestCase):
         self.assertEqual(result["reason"], "fresh_coverage_below_16")
 
     def test_never_combine_two_sources_to_reach_16(self):
-        result = self.evaluate(rows(8) + rows(8, source="fugle_intraday_trades"))
+        second_lane = [dict(row, symbol=WATCH[index + 8], source="fugle_intraday_trades")
+                       for index, row in enumerate(rows(8))]
+        result = self.evaluate(rows(8) + second_lane)
         self.assertFalse(result["coverage_pass"])
         self.assertEqual(result["fresh_count"], 8)
 
