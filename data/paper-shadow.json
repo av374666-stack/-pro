@@ -1606,7 +1606,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09989373007438895,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-31",
+        "close": 10.8,
+        "raw_price_return": 0.04347826086956541,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "2911",
@@ -1618,7 +1626,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09978308026030369,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-31",
+        "close": 5.37,
+        "raw_price_return": 0.05917159763313595,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "6214",
@@ -1630,7 +1646,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09976798143851506,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-31",
+        "close": 259.0,
+        "raw_price_return": 0.09282700421940926,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "6994",
@@ -1642,7 +1666,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09969788519637457,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-31",
+        "close": 20.0,
+        "raw_price_return": 0.098901098901099,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     },
     {
       "code": "6541",
@@ -1654,7 +1686,15 @@
       "model": "momentum_baseline_v1",
       "direction": "up",
       "feature": 0.09959072305593453,
-      "status": "shadow_only_no_execution"
+      "status": "shadow_only_no_execution",
+      "observation": {
+        "date": "2026-12-31",
+        "close": 40.95,
+        "raw_price_return": 0.016129032258064724,
+        "source": "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
+        "status": "unadjusted_observation_not_trade_pnl",
+        "eligible_for_evaluation": true
+      }
     }
   ]
 }
