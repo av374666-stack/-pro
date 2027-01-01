@@ -1,0 +1,1 @@
+{"source": "https://api.finmindtrade.com/api/v4/data", "code": "2939", "requested_start": "2015-12-24", "requested_end": "2027-01-01", "raw_record_count": 4, "dividends": [{"date": "2018-07-04", "cash": 15.0}, {"date": "2019-06-17", "cash": 9.0}, {"date": "2020-03-26", "cash": 4.5}, {"date": "2021-07-21", "cash": 2.0}], "splits": [], "split_coverage_verified": false}
