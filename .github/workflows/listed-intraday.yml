@@ -2,7 +2,7 @@ name: Listed intraday shadow driving
 on:
   push:
     branches: [main]
-    paths: ['scripts/intraday_source_gate.py','test_intraday_source_gate.py','scripts/listed_intraday.py','test_listed_intraday.py','scripts/intraday_quotes.py','scripts/fugle_intraday.py','test_fugle_intraday.py','scripts/fubon_intraday.py','test_fubon_intraday.py','scripts/fubon_private_runner.py','test_fubon_private_runner.py','scripts/fubon_runtime_preflight.py','test_fubon_runtime_preflight.py','scripts/listed_autopilot.py','scripts/listed_universe.py','scripts/paper_execution_core.py','scripts/paper_live.py','.github/workflows/listed-intraday.yml']
+    paths: ['scripts/intraday_source_gate.py','test_intraday_source_gate.py','scripts/listed_intraday.py','test_listed_intraday.py','scripts/intraday_quotes.py','scripts/fugle_intraday.py','test_fugle_intraday.py','scripts/esun_intraday.py','test_esun_intraday.py','scripts/fubon_intraday.py','test_fubon_intraday.py','scripts/fubon_private_runner.py','test_fubon_private_runner.py','scripts/fubon_runtime_preflight.py','test_fubon_runtime_preflight.py','scripts/listed_autopilot.py','scripts/listed_universe.py','scripts/paper_execution_core.py','scripts/paper_live.py','.github/workflows/listed-intraday.yml']
   pull_request:
     branches: [main]
     paths: ['scripts/intraday_source_gate.py','test_intraday_source_gate.py','scripts/listed_intraday.py','test_listed_intraday.py','scripts/intraday_quotes.py','scripts/fugle_intraday.py','test_fugle_intraday.py','scripts/fubon_intraday.py','test_fubon_intraday.py','scripts/fubon_private_runner.py','test_fubon_private_runner.py','scripts/fubon_runtime_preflight.py','test_fubon_runtime_preflight.py','scripts/listed_autopilot.py','scripts/listed_universe.py','scripts/paper_execution_core.py','scripts/paper_live.py','.github/workflows/listed-intraday.yml']
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m unittest test_listed_intraday test_listed_autopilot test_fugle_intraday test_fubon_intraday test_fubon_private_runner test_fubon_runtime_preflight test_intraday_source_gate -v
+      - run: python -m unittest test_listed_intraday test_listed_autopilot test_fugle_intraday test_esun_intraday test_fubon_intraday test_fubon_private_runner test_fubon_runtime_preflight test_intraday_source_gate -v
       - run: python scripts/intraday_quotes.py
   capture:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
