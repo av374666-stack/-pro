@@ -1,6 +1,6 @@
 import datetime as dt
 import unittest
-from scripts.intraday_source_gate import evaluate_source, TZ
+from scripts.intraday_source_gate import evaluate_source, independent_sources, TZ
 
 NOW = dt.datetime(2027, 1, 4, 10, 0, tzinfo=TZ)
 WATCH = [str(1101 + i) for i in range(20)]
@@ -69,6 +69,12 @@ class SingleSourceGateTests(unittest.TestCase):
 
     def test_duplicate_symbol_does_not_inflate_coverage(self):
         self.assertEqual(self.evaluate(rows(16) + [rows(1)[0]])["fresh_count"], 16)
+
+    def test_esun_and_fugle_share_provider_family_not_independent(self):
+        self.assertFalse(independent_sources("esun_intraday", "fugle_intraday_trades"))
+        self.assertTrue(independent_sources("esun_intraday", "fubon_neo_intraday_trades"))
+        self.assertTrue(independent_sources("twse_mis", "esun_intraday"))
+        self.assertFalse(independent_sources("unknown", "fubon_neo_intraday_trades"))
 
 
 if __name__ == "__main__":

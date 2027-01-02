@@ -7,8 +7,23 @@ from zoneinfo import ZoneInfo
 TZ = ZoneInfo("Asia/Taipei")
 MIN_WATCH, MIN_FRESH, MAX_AGE_SECONDS = 20, 16, 60
 SOURCES = frozenset({"twse_mis", "fubon_neo_intraday_trades", "fugle_intraday_trades", "esun_intraday", "yuanta_spark_intraday"})
+# Broker/product labels are not proof of independent market-data lineage.
+# E.SUN's official documentation identifies Fugle as the technology provider.
+PROVIDER_FAMILIES = {
+    "twse_mis": "twse_mis",
+    "fubon_neo_intraday_trades": "fubon_neo",
+    "fugle_intraday_trades": "fugle",
+    "esun_intraday": "fugle",
+    "yuanta_spark_intraday": "yuanta_spark",
+}
 SYMBOL = re.compile(r"[0-9]{4,6}")
 REQUIRED_ATTESTATIONS = ("source_authorized", "terms_verified", "identity_verified", "timestamp_verified", "ordinary_share_verified")
+
+
+def independent_sources(first, second):
+    """True only when both known feeds have distinct documented provider families."""
+    a, b = PROVIDER_FAMILIES.get(first), PROVIDER_FAMILIES.get(second)
+    return a is not None and b is not None and a != b
 
 
 def _timestamp(value, field):
