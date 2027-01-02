@@ -57,7 +57,7 @@ def _normalize_trade(payload, symbol, observed_at):
             return None, "invalid_trade"
         if type(micros) is not int or not 10**15 <= micros < 10**16:
             return None, "invalid_timestamp"
-        stamp = dt.datetime.fromtimestamp(micros / 1_000_000, dt.timezone.utc).astimezone(TZ)
+        stamp = (dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc) + dt.timedelta(microseconds=micros)).astimezone(TZ)
     except (OverflowError, ValueError, OSError):
         return None, "invalid_timestamp"
     if stamp.date() != observed_at.astimezone(TZ).date() or not session(stamp):
