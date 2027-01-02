@@ -1,9 +1,10 @@
 """E.SUN market-data-only trade capability adapter.
 
-This module never creates an SDK/login itself. A private caller must supply an
-already-authorized, read-only market-data transport and explicit attestations.
-Only aggregate capability counts leave this module; no raw prices are returned.
-Official API: https://www.esunsec.com.tw/trading-platforms/api-trading/docs/market-data/http-api/intraday/trades/
+No SDK/login or credentials are created here. A private caller supplies an
+authorized read-only transport and explicit attestations. Every normalized
+trade is admitted by the shared intraday_source_gate; only aggregate results
+leave this module. Official API:
+https://www.esunsec.com.tw/trading-platforms/api-trading/docs/market-data/http-api/intraday/trades/
 """
 import datetime as dt
 import math
@@ -13,13 +14,13 @@ from collections import Counter
 from zoneinfo import ZoneInfo
 
 from scripts import fugle_intraday as common
+from scripts.intraday_source_gate import evaluate_source
 
 TZ = ZoneInfo("Asia/Taipei")
 SOURCE = "esun_intraday"
 MAX_AGE = 60
 MAX_SECONDS = 40
 MIN_INTERVAL = 1.05
-MAX_BYTES = 65536
 REQUIRED = ("source_authorized", "terms_verified", "identity_verified",
             "timestamp_verified", "ordinary_share_verified")
 
@@ -28,13 +29,13 @@ def session(now):
     return common.session(now)
 
 
-def parse_trade(payload, symbol, now):
-    """Validate one latest REST trade; never return price or raw SDK payload."""
-    if not session(now):
+def _normalize_trade(payload, symbol, observed_at):
+    """Create one in-memory row for the common gate; never persist or emit it."""
+    if not session(observed_at):
         return None, "outside_session"
     if not isinstance(payload, dict) or any(payload.get(k) != v for k, v in {
         "symbol": symbol, "exchange": "TWSE", "market": "TSE",
-        "type": "EQUITY", "date": now.astimezone(TZ).date().isoformat()
+        "type": "EQUITY", "date": observed_at.astimezone(TZ).date().isoformat()
     }.items()):
         return None, "identity_or_date"
     if payload.get("isTrial", False) is not False:
@@ -59,14 +60,22 @@ def parse_trade(payload, symbol, now):
         stamp = dt.datetime.fromtimestamp(micros / 1_000_000, dt.timezone.utc).astimezone(TZ)
     except (OverflowError, ValueError, OSError):
         return None, "invalid_timestamp"
-    if stamp.date() != now.astimezone(TZ).date() or not session(stamp):
+    if stamp.date() != observed_at.astimezone(TZ).date() or not session(stamp):
         return None, "outside_trade_session"
-    age = (now - stamp).total_seconds()
+    age = (observed_at - stamp).total_seconds()
     if age < 0:
         return None, "future_trade"
     if age > MAX_AGE:
         return None, "stale_trade"
-    return stamp, "fresh"
+    return {"symbol":symbol, "source":SOURCE, "exchange":"TWSE", "market":"TSE",
+            "security_type":"EQUITY", "trade_at":stamp.isoformat(),
+            "observed_at":observed_at.isoformat(), "price":price, "is_trial":False}, "fresh"
+
+
+def parse_trade(payload, symbol, now):
+    """Public parser contract exposes timestamp/reason only, never the price."""
+    row, reason = _normalize_trade(payload, symbol, now)
+    return (dt.datetime.fromisoformat(row["trade_at"]) if row else None), reason
 
 
 def sdk_trade_request(reststock, symbol):
@@ -82,10 +91,12 @@ def sdk_trade_request(reststock, symbol):
 def empty_summary(watch, minimum):
     return {"source": SOURCE, "state": "disabled", "watch_count": len(watch),
             "minimum": minimum, "requests": 0, "fresh_at_cutoff": 0,
-            "coverage_pass": False, "reasons": {}, "public_ledger_modified": False}
+            "coverage_pass": False, "reasons": {}, "public_ledger_modified": False,
+            "source_mixing": False, "raw_prices_returned": False,
+            "brokerage_orders_allowed": False}
 
 
-def probe_window(watch, minimum, *, summary, previous, clock, monotonic, sleep, fetch):
+def probe_window(watch, minimum, *, summary, previous, attestations, clock, monotonic, sleep, fetch):
     if (len(watch) != 20 or minimum != 16 or
         any(not isinstance(s, str) or not common.SYMBOL.fullmatch(s) for s in watch) or
         len(set(watch)) != 20):
@@ -96,9 +107,10 @@ def probe_window(watch, minimum, *, summary, previous, clock, monotonic, sleep, 
         summary["state"] = "outside_session"
         return summary
     deadline = monotonic() + MAX_SECONDS
-    stamps = {}
+    observations = []
     reasons = Counter()
     summary["state"] = "completed"
+    last_request = None
     for index, symbol in enumerate(watch):
         if index:
             wait = MIN_INTERVAL - (monotonic() - last_request)
@@ -138,18 +150,22 @@ def probe_window(watch, minimum, *, summary, previous, clock, monotonic, sleep, 
             if received < before or monotonic() > deadline or not session(received):
                 summary["state"] = "bounded_stop"
                 break
-            stamp, reason = parse_trade(payload, symbol, received)
-            if stamp is not None and previous is not None and stamp <= previous:
-                stamp, reason = None, "previous_decision_cutoff"
+            row, reason = _normalize_trade(payload, symbol, received)
+            if row is not None and previous is not None and dt.datetime.fromisoformat(row["trade_at"]) <= previous:
+                row, reason = None, "previous_decision_cutoff"
             reasons[reason] += 1
-            if stamp is not None:
-                stamps[symbol] = stamp
+            if row is not None:
+                observations.append(row)
     cutoff = clock()
     if session(cutoff) and cutoff >= start and monotonic() <= deadline and summary["state"] == "completed":
-        fresh = sum(0 <= (cutoff-stamp).total_seconds() <= MAX_AGE for stamp in stamps.values())
-        summary["fresh_at_cutoff"] = fresh
-        reasons["expired_at_cutoff"] = len(stamps) - fresh
-        summary["coverage_pass"] = fresh >= minimum
+        gate = evaluate_source(source=SOURCE, watch=watch, observations=observations,
+                               now=cutoff, attestations=attestations)
+        summary["fresh_at_cutoff"] = gate.get("fresh_count", 0)
+        summary["coverage_pass"] = gate.get("coverage_pass") is True
+        summary["state"] = gate.get("state", "blocked")
+        summary["gate_reason"] = gate.get("reason")
+        summary["accepted_count"] = len(gate.get("accepted_symbols", []))
+        reasons["expired_or_rejected_at_cutoff"] = max(0, len(observations)-summary["fresh_at_cutoff"])
     elif summary["state"] == "completed":
         summary["state"] = "bounded_stop"
     summary["reasons"] = dict(sorted(reasons.items()))
@@ -158,7 +174,7 @@ def probe_window(watch, minimum, *, summary, previous, clock, monotonic, sleep, 
 
 def probe(watch, minimum=16, *, allowed=False, attestations=None, previous=None,
           clock=None, monotonic=None, sleep=None, fetch=None):
-    """Opt-in, single-source, <=60s, 20-symbol read-only capability check."""
+    """Opt-in, single-source, <=60s, 20-symbol probe through the shared safety gate."""
     result = empty_summary(watch, minimum)
     if allowed is not True:
         return result
@@ -169,5 +185,5 @@ def probe(watch, minimum=16, *, allowed=False, attestations=None, previous=None,
         result["state"] = "private_transport_unavailable"
         return result
     return probe_window(watch, minimum, summary=result, previous=previous,
-        clock=clock or (lambda: dt.datetime.now(TZ)),
+        attestations=attestations, clock=clock or (lambda: dt.datetime.now(TZ)),
         monotonic=monotonic or time.monotonic, sleep=sleep or time.sleep, fetch=fetch)
