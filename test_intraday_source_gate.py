@@ -1,6 +1,8 @@
 import datetime as dt
 import unittest
-from scripts.intraday_source_gate import evaluate_source, independent_sources, TZ
+from scripts.intraday_source_gate import (
+    evaluate_source, evaluate_independent_pair, independent_sources, TZ,
+)
 
 NOW = dt.datetime(2027, 1, 4, 10, 0, tzinfo=TZ)
 WATCH = [str(1101 + i) for i in range(20)]
@@ -8,10 +10,10 @@ ATTEST = {"source_authorized": True, "terms_verified": True, "identity_verified"
           "timestamp_verified": True, "ordinary_share_verified": True}
 
 
-def rows(count=20, *, source="fubon_neo_intraday_trades", age=30, **patch):
+def rows(count=20, *, source="fubon_neo_intraday_trades", age=30, symbols=None, **patch):
     stamp = (NOW - dt.timedelta(seconds=age)).isoformat()
     result = []
-    for symbol in WATCH[:count]:
+    for symbol in (symbols if symbols is not None else WATCH[:count]):
         row = {"symbol": symbol, "source": source, "exchange": "TWSE", "market": "TSE",
                "security_type": "EQUITY", "trade_at": stamp, "observed_at": NOW.isoformat(),
                "price": "100.5", "is_trial": False}
@@ -75,6 +77,49 @@ class SingleSourceGateTests(unittest.TestCase):
         self.assertTrue(independent_sources("esun_intraday", "fubon_neo_intraday_trades"))
         self.assertTrue(independent_sources("twse_mis", "esun_intraday"))
         self.assertFalse(independent_sources("unknown", "fubon_neo_intraday_trades"))
+
+    def test_independent_pair_requires_same_16_symbols_fresh_in_each_feed(self):
+        first = rows(20, source="fubon_neo_intraday_trades")
+        second = rows(16, source="twse_mis")
+        result = evaluate_independent_pair(
+            first_source="fubon_neo_intraday_trades", second_source="twse_mis",
+            watch=WATCH, first_observations=first, second_observations=second,
+            now=NOW, attestations={"fubon_neo_intraday_trades": ATTEST, "twse_mis": ATTEST})
+        self.assertTrue(result["coverage_pass"])
+        self.assertEqual(result["common_fresh_count"], 16)
+        self.assertFalse(result["source_mixing"])
+        self.assertFalse(result["raw_prices_returned"])
+        self.assertFalse(result["brokerage_orders_allowed"])
+        self.assertNotIn("accepted_symbols", result)
+
+    def test_independent_pair_does_not_add_disjoint_coverage(self):
+        first = rows(16, source="fubon_neo_intraday_trades", symbols=WATCH[:16])
+        second = rows(16, source="twse_mis", symbols=WATCH[4:])
+        result = evaluate_independent_pair(
+            first_source="fubon_neo_intraday_trades", second_source="twse_mis",
+            watch=WATCH, first_observations=first, second_observations=second,
+            now=NOW, attestations={"fubon_neo_intraday_trades": ATTEST, "twse_mis": ATTEST})
+        self.assertFalse(result["coverage_pass"])
+        self.assertEqual(result["common_fresh_count"], 12)
+
+    def test_independent_pair_rejects_same_upstream_provider(self):
+        result = evaluate_independent_pair(
+            first_source="esun_intraday", second_source="fugle_intraday_trades",
+            watch=WATCH, first_observations=rows(20, source="esun_intraday"),
+            second_observations=rows(20, source="fugle_intraday_trades"),
+            now=NOW, attestations={"esun_intraday": ATTEST, "fugle_intraday_trades": ATTEST})
+        self.assertFalse(result["coverage_pass"])
+        self.assertEqual(result["reason"], "provider_lineage_not_independent")
+
+    def test_independent_pair_keeps_each_source_attestation_separate(self):
+        result = evaluate_independent_pair(
+            first_source="fubon_neo_intraday_trades", second_source="twse_mis",
+            watch=WATCH, first_observations=rows(20, source="fubon_neo_intraday_trades"),
+            second_observations=rows(20, source="twse_mis"), now=NOW,
+            attestations={"fubon_neo_intraday_trades": ATTEST,
+                          "twse_mis": dict(ATTEST, terms_verified=False)})
+        self.assertFalse(result["coverage_pass"])
+        self.assertEqual(result["second_fresh_count"], 0)
 
 
 if __name__ == "__main__":

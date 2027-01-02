@@ -26,6 +26,54 @@ def independent_sources(first, second):
     return a is not None and b is not None and a != b
 
 
+def evaluate_independent_pair(*, first_source, second_source, watch,
+                              first_observations, second_observations, now,
+                              attestations):
+    """Require two independently sourced feeds to corroborate the same 16/20 symbols.
+
+    Each source is evaluated in isolation with its own authorization attestations.
+    Counts are never added across feeds and no prices or symbol identities escape.
+    """
+    blocked = {
+        "schema": 1, "state": "blocked", "coverage_pass": False,
+        "first_source": first_source, "second_source": second_source,
+        "first_fresh_count": 0, "second_fresh_count": 0,
+        "common_fresh_count": 0, "minimum_common_fresh": MIN_FRESH,
+        "independent_provider_families": False,
+        "source_mixing": False, "raw_prices_returned": False,
+        "brokerage_orders_allowed": False, "reason": "provider_lineage_not_independent",
+    }
+    if not independent_sources(first_source, second_source):
+        return blocked
+    if not isinstance(attestations, dict):
+        blocked["reason"] = "source_attestation_incomplete"
+        return blocked
+    first = evaluate_source(
+        source=first_source, watch=watch, observations=first_observations,
+        now=now, attestations=attestations.get(first_source))
+    second = evaluate_source(
+        source=second_source, watch=watch, observations=second_observations,
+        now=now, attestations=attestations.get(second_source))
+    first_symbols = set(first.get("accepted_symbols", []))
+    second_symbols = set(second.get("accepted_symbols", []))
+    common = len(first_symbols & second_symbols)
+    first_count = first.get("fresh_count", 0)
+    second_count = second.get("fresh_count", 0)
+    passed = first["coverage_pass"] and second["coverage_pass"] and common >= MIN_FRESH
+    return {
+        "schema": 1, "state": "independent_pair_passed" if passed else "observe_only",
+        "coverage_pass": passed, "first_source": first_source,
+        "second_source": second_source,
+        "first_fresh_count": first_count,
+        "second_fresh_count": second_count,
+        "common_fresh_count": common, "minimum_common_fresh": MIN_FRESH,
+        "independent_provider_families": True,
+        "source_mixing": False, "raw_prices_returned": False,
+        "brokerage_orders_allowed": False,
+        "reason": "independent_same_symbol_confirmation" if passed else "independent_confirmation_below_16",
+    }
+
+
 def _timestamp(value, field):
     if not isinstance(value, str):
         raise ValueError("invalid " + field)
