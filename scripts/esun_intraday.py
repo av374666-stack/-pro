@@ -44,8 +44,10 @@ def _normalize_trade(payload, symbol, observed_at):
     if not isinstance(rows, list) or not rows:
         return None, "empty_trades"
     row = rows[0]
-    if not isinstance(row, dict) or row.get("isTrial", False) is not False:
+    if not isinstance(row, dict):
         return None, "invalid_trade"
+    if row.get("isTrial", False) is not False:
+        return None, "trial_trade"
     serial, micros = row.get("serial"), row.get("time")
     size, price = row.get("size"), row.get("price")
     if type(serial) is not int or serial <= 0:
