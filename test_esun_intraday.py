@@ -42,7 +42,7 @@ class EsunAdapterTests(unittest.TestCase):
         def now():
             return NOW + dt.timedelta(seconds=clock.value)
         def fetch(symbol, timeout):
-            return payload(symbol, age=30+clock.value)
+            return payload(symbol, age=30-clock.value)
         result = e.probe(WATCH, allowed=True, attestations=ATTEST, fetch=fetch,
             clock=now, monotonic=clock.monotonic, sleep=clock.sleep)
         self.assertEqual(result["requests"], 20)
